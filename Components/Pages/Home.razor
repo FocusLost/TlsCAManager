@@ -1,0 +1,399 @@
+@page "/"
+@rendermode InteractiveServer
+@using TlsCAManager.Services
+@inject CaService Ca
+
+<PageTitle>TlsCAManager</PageTitle>
+
+<h1>TlsCAManager</h1>
+<p class="hint">Datenverzeichnis: <code>@Ca.DataDirectory</code></p>
+
+@if (_dialog == Dialog.None && _error is not null)
+{
+    <div class="message error" role="alert">@_error</div>
+}
+@if (_success is not null)
+{
+    <div class="message success" role="status">@_success</div>
+}
+
+<h2>Stammzertifikate</h2>
+@if (_roots.Count > 0)
+{
+    <p>
+        <a class="btn btn-secondary" href="download/backup" download
+           title="ZIP mit allen Stammzertifikaten und ihren verschlüsselten Schlüsseln">Sicherung herunterladen</a>
+        <span class="hint">Enthält die Schlüssel nur verschlüsselt. Das Passwort bitte getrennt davon aufbewahren.</span>
+    </p>
+}
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Inhaber</th>
+                <th>Gültig bis</th>
+                <th>Serverzertifikate</th>
+                <th class="actions">
+                    <button class="btn btn-primary" @onclick="NewRoot" title="Neues Stammzertifikat" aria-label="Neues Stammzertifikat">
+                        <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
+                    </button>
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var root in _roots)
+            {
+                <tr @key="root.Id">
+                    <td>
+                        <strong>@root.Name</strong>
+                        @if (!root.Complete)
+                        {
+                            <div class="expiring">unvollständig: root.crt oder root.key fehlt</div>
+                        }
+                    </td>
+                    <td class="hint">@root.Subject</td>
+                    <td class="@ExpiryClass(root.NotAfter)">@root.NotAfter?.ToString("dd.MM.yyyy")</td>
+                    <td>@_issued.Count(c => c.RootId == root.Id)</td>
+                    <td class="actions">
+                        @if (root.HasCertificate)
+                        {
+                            <a class="btn btn-secondary" href="download/root/@root.Id" download>.crt</a>
+                        }
+                        <button class="btn btn-danger" @onclick="() => AskDeleteRoot(root)" title="Löschen" aria-label="Löschen">
+                            <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
+                        </button>
+                    </td>
+                </tr>
+            }
+            @if (_roots.Count == 0)
+            {
+                <tr><td colspan="5" class="hint">Noch keine. Mit „+“ anlegen.</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<h2>Serverzertifikate</h2>
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>Namen und IP-Adressen</th>
+                <th>Root-CA</th>
+                <th>Gültig bis</th>
+                <th>Herunterladen</th>
+                <th class="actions">
+                    <button class="btn btn-primary" @onclick="() => NewCertificate()" disabled="@(!_roots.Any(r => r.Complete))"
+                            title="Neues Serverzertifikat" aria-label="Neues Serverzertifikat">
+                        <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
+                    </button>
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var cert in _issued)
+            {
+                <tr @key="cert.Id">
+                    <td>@string.Join(", ", cert.Names)</td>
+                    <td>
+                        @if (cert.RootName is not null)
+                        {
+                            @cert.RootName
+                        }
+                        else
+                        {
+                            <span class="expiring">gelöschte CA</span>
+                        }
+                    </td>
+                    <td class="@ExpiryClass(cert.NotAfter)">
+                        @cert.NotAfter.ToString("dd.MM.yyyy")
+                        @if (cert.NotAfter < DateTime.Now)
+                        {
+                            <span> (abgelaufen)</span>
+                        }
+                    </td>
+                    <td class="links">
+                        <a href="download/@cert.Id/crt" download>.crt</a>
+                        <a href="download/@cert.Id/key" download>.key</a>
+                        <a href="download/@cert.Id/pem" download title="Zertifikat und privater Schlüssel in einer Datei, z. B. für die FRITZ!Box">.pem</a>
+                        @if (cert.HasPfx)
+                        {
+                            <a href="download/@cert.Id/pfx" download>.pfx</a>
+                        }
+                        <a href="download/@cert.Id/zip" download>.zip</a>
+                    </td>
+                    <td class="actions">
+                        <button class="btn btn-secondary" @onclick="() => NewCertificate(cert)" disabled="@(!_roots.Any(r => r.Complete))">Erneuern</button>
+                        <button class="btn btn-danger" @onclick="() => AskDeleteCertificate(cert)" title="Löschen" aria-label="Löschen">
+                            <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
+                        </button>
+                    </td>
+                </tr>
+            }
+            @if (_issued.Count == 0)
+            {
+                <tr><td colspan="5" class="hint">Noch keine.</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@if (_dialog != Dialog.None)
+{
+    <div class="backdrop" tabindex="-1" @onkeydown="HandleKeyDown">
+        <AutoFocus />
+        <div class="dialog" role="dialog" aria-modal="true">
+            <div class="dialog-header">
+                @switch (_dialog)
+                {
+                    case Dialog.NewRoot: <span>Neues Stammzertifikat</span> break;
+                    case Dialog.NewCertificate: <span>Neues Serverzertifikat</span> break;
+                    case Dialog.DeleteRoot: <span>Stammzertifikat löschen</span> break;
+                    case Dialog.DeleteCertificate: <span>Serverzertifikat löschen</span> break;
+                }
+            </div>
+            <div class="dialog-body">
+                @if (_error is not null)
+                {
+                    <div class="message error" role="alert">@_error</div>
+                }
+
+                @if (_dialog == Dialog.NewRoot)
+                {
+                    <label>Name (CN) <input @bind="_subject.Name" @bind:event="oninput" maxlength="64" /></label>
+                    <p class="hint">Die folgenden Angaben sind freiwillig. Leere Felder kommen nicht ins Zertifikat.</p>
+                    <label>Organisation (O) <input @bind="_subject.Organization" maxlength="64" /></label>
+                    <label>Abteilung (OU) <input @bind="_subject.OrganizationalUnit" maxlength="64" /></label>
+                    <label>Ort (L) <input @bind="_subject.Locality" maxlength="128" /></label>
+                    <label>Bundesland (ST) <input @bind="_subject.State" maxlength="128" /></label>
+                    <label>Land (C) <input @bind="_subject.Country" maxlength="2" placeholder="DE" /></label>
+                    <label>E-Mail (E) <input type="email" @bind="_subject.Email" maxlength="128" /></label>
+                    <label>Gültigkeit in Jahren <input type="number" min="1" max="30" @bind="_caYears" /></label>
+                    <label>Passwort <input type="password" autocomplete="new-password" @bind="_caPassword" @bind:event="oninput" /></label>
+                    <label>Passwort wiederholen <input type="password" autocomplete="new-password" @bind="_caPasswordRepeat" @bind:event="oninput" /></label>
+                    <p class="hint field-hint">Schützt den privaten Schlüssel. Mindestens @CaService.MinPasswordLength Zeichen. Ein vergessenes Passwort lässt sich nicht wiederherstellen.</p>
+                }
+                else if (_dialog == Dialog.NewCertificate)
+                {
+                    <label>
+                        Signieren mit
+                        <select @bind="_rootId" @bind:after="PrefillFromRoot">
+                            <option value="">Bitte wählen …</option>
+                            @foreach (var root in _roots.Where(r => r.Complete))
+                            {
+                                <option value="@root.Id">@root.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <label>
+                        Namen und IPs
+                        <textarea rows="3" placeholder="sem.home.arpa&#10;192.168.1.20" @bind="_names" @bind:event="oninput"></textarea>
+                    </label>
+                    <p class="hint field-hint">Rechnernamen und IP-Adressen, eine Angabe je Zeile.</p>
+                    <p class="hint">Die folgenden Angaben sind freiwillig und aus der gewählten CA vorbelegt. Leere Felder kommen nicht ins Zertifikat.</p>
+                    <label>Organisation (O) <input @bind="_certSubject.Organization" maxlength="64" /></label>
+                    <label>Abteilung (OU) <input @bind="_certSubject.OrganizationalUnit" maxlength="64" /></label>
+                    <label>Ort (L) <input @bind="_certSubject.Locality" maxlength="128" /></label>
+                    <label>Bundesland (ST) <input @bind="_certSubject.State" maxlength="128" /></label>
+                    <label>Land (C) <input @bind="_certSubject.Country" maxlength="2" placeholder="DE" /></label>
+                    <label>E-Mail (E) <input type="email" @bind="_certSubject.Email" maxlength="128" /></label>
+                    <label>Gültigkeit in Tagen <input type="number" min="1" max="3650" @bind="_days" /></label>
+                    <label>CA-Passwort <input type="password" autocomplete="current-password" @bind="_issuePassword" @bind:event="oninput" /></label>
+                    <label>PFX-Passwort <input type="password" autocomplete="new-password" @bind="_pfxPassword" /></label>
+                    <p class="hint field-hint">Nur ausfüllen, wenn auch eine .pfx-Datei gebraucht wird.</p>
+                }
+                else if (_dialog == Dialog.DeleteRoot)
+                {
+                    <p>Soll <b>@_deleteRoot!.Name</b> wirklich gelöscht werden?</p>
+                    <p>
+                        Zertifikat und privater Schlüssel werden endgültig gelöscht. Ohne Sicherung lassen sie sich nicht
+                        wiederherstellen. Auf den Geräten bleibt das Stammzertifikat installiert, bis Sie es dort entfernen.
+                    </p>
+                    var children = _issued.Count(c => c.RootId == _deleteRoot.Id);
+                    if (children > 0)
+                    {
+                        <label class="check"><input type="checkbox" @bind="_deleteChildren" /> Auch die @children damit ausgestellten Serverzertifikate samt Schlüsseln löschen</label>
+                    }
+                }
+                else
+                {
+                    <p>Soll das Zertifikat für <b>@string.Join(", ", _deleteCertificate!.Names)</b> wirklich gelöscht werden?</p>
+                    <p>
+                        Gelöscht werden nur die Dateien hier. Eine Kopie auf einem Server bleibt gültig, bis sie abläuft
+                        oder die CA von den Geräten entfernt wird.
+                    </p>
+                }
+            </div>
+            <div class="dialog-footer">
+                @switch (_dialog)
+                {
+                    case Dialog.NewRoot:
+                        <button class="btn btn-primary" disabled="@(!RootInputComplete || _busy)" @onclick="CreateRootAsync">@(_busy ? "Wird erzeugt …" : "Erzeugen")</button>
+                        break;
+                    case Dialog.NewCertificate:
+                        <button class="btn btn-primary" disabled="@(!IssueInputComplete || _busy)" @onclick="IssueAsync">@(_busy ? "Wird erzeugt …" : "Erzeugen")</button>
+                        break;
+                    case Dialog.DeleteRoot:
+                        <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteRootAsync">Löschen</button>
+                        break;
+                    case Dialog.DeleteCertificate:
+                        <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteCertificateAsync">Löschen</button>
+                        break;
+                }
+                <button class="btn btn-secondary" id="Cancel" disabled="@_busy" @onclick="Close">Abbrechen</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Dialog { None, NewRoot, NewCertificate, DeleteRoot, DeleteCertificate }
+
+    private IReadOnlyList<RootInfo> _roots = [];
+    private IReadOnlyList<CertInfo> _issued = [];
+    private Dialog _dialog;
+    private string? _error;
+    private string? _success;
+    private bool _busy;
+
+    private RootSubject _subject = new();
+    private int _caYears = 10;
+    private string _caPassword = "";
+    private string _caPasswordRepeat = "";
+
+    private string _rootId = "";
+    private RootSubject _certSubject = new();
+    private string _names = "";
+    private int _days = 3650;
+    private string _issuePassword = "";
+    private string _pfxPassword = "";
+
+    private RootInfo? _deleteRoot;
+    private bool _deleteChildren;
+    private CertInfo? _deleteCertificate;
+
+    private bool RootInputComplete =>
+        !string.IsNullOrWhiteSpace(_subject.Name) && _caPassword.Length >= CaService.MinPasswordLength && _caPassword == _caPasswordRepeat;
+
+    private bool IssueInputComplete =>
+        _rootId.Length > 0 && !string.IsNullOrWhiteSpace(_names) && _issuePassword.Length > 0;
+
+    protected override void OnInitialized() => Reload();
+
+    private void Reload()
+    {
+        _roots = Ca.ListRoots();
+        _issued = Ca.ListIssued();
+    }
+
+    private static string? ExpiryClass(DateTime? notAfter) =>
+        notAfter < DateTime.Now.AddDays(30) ? "expiring" : null;
+
+    private void Open(Dialog dialog)
+    {
+        _error = _success = null;
+        _dialog = dialog;
+    }
+
+    private void Close()
+    {
+        _dialog = Dialog.None;
+        _error = null;
+        // Passwörter nicht länger als nötig behalten.
+        _caPassword = _caPasswordRepeat = _issuePassword = _pfxPassword = "";
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && !_busy) Close();
+    }
+
+    private void NewRoot()
+    {
+        _subject = new RootSubject();
+        // Der vorgeschlagene Name darf noch nicht vergeben sein.
+        if (_roots.Any(r => r.Name == _subject.Name)) _subject.Name = "";
+        _caYears = 10;
+        Open(Dialog.NewRoot);
+    }
+
+    /// <summary>Leerer Dialog, oder mit den Angaben eines Zertifikats zum Erneuern vorbelegt.</summary>
+    private void NewCertificate(CertInfo? renew = null)
+    {
+        var usable = _roots.Where(r => r.Complete).ToList();
+        _rootId = usable.FirstOrDefault(r => r.Id == renew?.RootId)?.Id
+            ?? (usable.Count == 1 ? usable[0].Id : "");
+        _names = renew is null ? "" : string.Join('\n', renew.Names);
+        _days = 3650;
+        PrefillFromRoot();
+        Open(Dialog.NewCertificate);
+    }
+
+    /// <summary>Beim Öffnen und bei jedem Wechsel der CA: deren Angaben in die Felder übernehmen.</summary>
+    private void PrefillFromRoot() => _certSubject = Ca.RootSubjectOf(_rootId);
+
+    private void AskDeleteRoot(RootInfo root)
+    {
+        _deleteRoot = root;
+        _deleteChildren = false;
+        Open(Dialog.DeleteRoot);
+    }
+
+    private void AskDeleteCertificate(CertInfo cert)
+    {
+        _deleteCertificate = cert;
+        Open(Dialog.DeleteCertificate);
+    }
+
+    private Task CreateRootAsync() => RunAsync(() =>
+    {
+        Ca.CreateRoot(_subject, _caYears, _caPassword, _caPasswordRepeat);
+        return "Stammzertifikat erzeugt.";
+    });
+
+    private Task IssueAsync() => RunAsync(() =>
+    {
+        var cert = Ca.CreateServerCertificate(_rootId, _names, _days, _issuePassword, _pfxPassword, _certSubject);
+        return $"Zertifikat für {string.Join(", ", cert.Names)} erzeugt.";
+    });
+
+    private Task DeleteRootAsync() => RunAsync(() =>
+    {
+        Ca.DeleteRoot(_deleteRoot!.Id, _deleteChildren);
+        return "Stammzertifikat gelöscht.";
+    });
+
+    private Task DeleteCertificateAsync() => RunAsync(() =>
+    {
+        Ca.DeleteIssued(_deleteCertificate!.Id);
+        return "Serverzertifikat gelöscht.";
+    });
+
+    /// <summary>Führt die Aktion eines Dialogs aus. Bei einem Fehler bleibt der Dialog mit den Eingaben offen.</summary>
+    private async Task RunAsync(Func<string> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _success = null;
+        try
+        {
+            var message = await Task.Run(action);
+            Close();
+            _success = message;
+        }
+        catch (CaException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _error = "Die Dateien konnten nicht geschrieben oder gelöscht werden: " + ex.Message;
+        }
+        finally
+        {
+            Reload();
+            _busy = false;
+        }
+    }
+}

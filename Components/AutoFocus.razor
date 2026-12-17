@@ -1,0 +1,29 @@
+@inject IJSRuntime JS
+
+<span></span>
+
+@* Wie im SmartEnergyManager: beim Öffnen eines Dialogs den Fokus hineinsetzen. Nur dann erreicht die
+   Escape-Taste den Dialog. Ziel ist das erste Eingabefeld, sonst die Schaltfläche "Abbrechen". *@
+@code {
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("eval", @"
+                document.activeElement.blur();
+                setTimeout(() => {
+                    let input = document.querySelector('.backdrop [autofocus], .backdrop input:not([type=hidden]):not([disabled]), .backdrop textarea');
+                    if (input) {
+                        input.focus();
+                        return;
+                    }
+
+                    let button = document.querySelector('#Cancel');
+                    if (button) {
+                        button.focus();
+                    }
+                }, 50);
+            ");
+        }
+    }
+}

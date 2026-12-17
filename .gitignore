@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+*.user
+# Enthält private Schlüssel - nie einchecken.
+data/
+data-sicherung-*/
