@@ -244,6 +244,14 @@ else
                             <label>Passwort <input type="password" autocomplete="new-password" @bind="_caPassword" @bind:event="oninput" /></label>
                             <label>Passwort wiederholen <input type="password" autocomplete="new-password" @bind="_caPasswordRepeat" @bind:event="oninput" /></label>
                             <p class="hint field-hint">Schützt den privaten Schlüssel. Mindestens @CaService.MinPasswordLength Zeichen. Ein vergessenes Passwort lässt sich nicht wiederherstellen.</p>
+                            @if (_caPassword.Length > 0 && _caPassword.Length < CaService.MinPasswordLength)
+                            {
+                                <p class="field-hint expiring" role="status">Das Passwort ist noch zu kurz.</p>
+                            }
+                            @if (_caPasswordRepeat.Length > 0 && _caPassword != _caPasswordRepeat)
+                            {
+                                <p class="field-hint expiring" role="status">Die beiden Passwörter stimmen nicht überein.</p>
+                            }
                         </div>
                         <div role="tabpanel" class="@(_tab == DialogTab.Organization ? null : "inactive")">
                             <label>Organisation (O) <input @bind="_subject.Organization" maxlength="64" /></label>
@@ -327,6 +335,11 @@ else
                                     }
                                 </select>
                             </label>
+                            <label>PFX-Passwort <input type="password" autocomplete="new-password" @bind="_settings.PfxPassword" /></label>
+                            <p class="hint field-hint">
+                                Freiwillig. Damit bekommt jedes neue Serverzertifikat auch eine .pfx-Datei. Wird unverschlüsselt
+                                gespeichert, deshalb nicht das CA- oder Zugangspasswort verwenden.
+                            </p>
                             <p class="hint">Die Werte werden in neuen Dialogen vorgeschlagen. Vorhandene Zertifikate ändern sich nicht.</p>
                         </div>
                         <div role="tabpanel" class="@(_tab == DialogTab.Organization ? null : "inactive")">
@@ -344,15 +357,23 @@ else
                             </p>
                             @if (Access.HasPassword)
                             {
-                                <label>Bisheriges Passwort <input type="password" autocomplete="current-password" @bind="_accessCurrent" /></label>
+                                <label>Bisheriges Passwort <input type="password" autocomplete="current-password" @bind="_accessCurrent" @bind:event="oninput" /></label>
                             }
-                            <label>Neues Passwort <input type="password" autocomplete="new-password" @bind="_accessPassword" /></label>
-                            <label>Wiederholen <input type="password" autocomplete="new-password" @bind="_accessRepeat" /></label>
+                            <label>Neues Passwort <input type="password" autocomplete="new-password" @bind="_accessPassword" @bind:event="oninput" /></label>
+                            <label>Wiederholen <input type="password" autocomplete="new-password" @bind="_accessRepeat" @bind:event="oninput" /></label>
                             <p class="hint field-hint">
                                 Mindestens @CaService.MinPasswordLength Zeichen. Beide Felder leer lassen entfernt das Passwort.
                                 Vergessen: die Datei <code>password.hash</code> im Datenverzeichnis löschen.
                             </p>
-                            <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="ChangeAccessAsync">Passwort übernehmen</button>
+                            @if (_accessPassword.Length > 0 && _accessPassword.Length < CaService.MinPasswordLength)
+                            {
+                                <p class="field-hint expiring" role="status">Das Passwort ist noch zu kurz.</p>
+                            }
+                            @if (_accessRepeat.Length > 0 && _accessPassword != _accessRepeat)
+                            {
+                                <p class="field-hint expiring" role="status">Die beiden Passwörter stimmen nicht überein.</p>
+                            }
+                            <button type="button" class="btn btn-primary" disabled="@(!AccessInputComplete || _busy)" @onclick="ChangeAccessAsync">Passwort übernehmen</button>
                         </div>
                         <div role="tabpanel" class="@(_tab == DialogTab.Https ? null : "inactive")">
                             <label class="check"><input type="checkbox" @bind="_settings.HttpsEnabled" /> HTTPS im Heimnetz anbieten</label>
@@ -502,6 +523,13 @@ else
     private bool RootInputComplete =>
         !string.IsNullOrWhiteSpace(_subject.Name) && _caPassword.Length >= CaService.MinPasswordLength && _caPassword == _caPasswordRepeat;
 
+    // Zwei leere Felder heißen "Passwort entfernen" - das geht nur, wenn eines vergeben ist.
+    private bool AccessInputComplete =>
+        _accessPassword == _accessRepeat
+        && (Access.HasPassword
+            ? _accessCurrent.Length > 0 && (_accessPassword.Length == 0 || _accessPassword.Length >= CaService.MinPasswordLength)
+            : _accessPassword.Length >= CaService.MinPasswordLength);
+
     private bool IssueInputComplete =>
         _rootId.Length > 0 && !string.IsNullOrWhiteSpace(_names) && _issuePassword.Length > 0;
 
@@ -608,6 +636,7 @@ else
         var settings = Ca.LoadSettings();
         _days = settings.ServerDays;
         _keySize = settings.ServerKeySize;
+        _pfxPassword = settings.PfxPassword;
         PrefillFromRoot();
         _tab = DialogTab.General;
         Open(Dialog.NewCertificate);

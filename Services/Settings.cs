@@ -10,9 +10,13 @@ public sealed class Settings
     public int RootYears { get; set; } = 10;
     public int ServerDays { get; set; } = 3650;
 
+    // Vorbelegung für neue Serverzertifikate. Steht im Klartext in settings.json: die .key-Datei daneben
+    // ist ohnehin unverschlüsselt. Das CA-Passwort wird dagegen nie gespeichert.
+    public string PfxPassword { get; set; } = "";
+
     // HTTPS im Heimnetz. Ein/Aus und Port wirken erst nach einem Neustart.
     public bool HttpsEnabled { get; set; }
-    public int HttpsPort { get; set; } = 5443;
+    public int HttpsPort { get; set; } = 8443;
     public bool RedirectToHttps { get; set; }
 
     // Angaben zum Inhaber, nur für neue Stammzertifikate. Serverzertifikate übernehmen sie aus der CA.
@@ -53,8 +57,10 @@ public sealed partial class CaService
         CheckKeySize(settings.ServerKeySize);
         CheckYears(settings.RootYears);
         CheckDays(settings.ServerDays);
-        if (settings.HttpsPort is < 1 or > 65535 or 5259 || settings.HttpsPort == TransferService.Port)
-            throw new CaException("Als HTTPS-Port bitte eine Zahl bis 65535 wählen, nicht 5259 oder 5260.");
+        if (settings.PfxPassword.Length > 0 && settings.PfxPassword.Length < MinPasswordLength)
+            throw new CaException($"Das PFX-Passwort braucht mindestens {MinPasswordLength} Zeichen.");
+        if (settings.HttpsPort is < 1 or > 65535 or 8080 || settings.HttpsPort == TransferService.Port)
+            throw new CaException("Als HTTPS-Port bitte eine Zahl bis 65535 wählen, nicht 8080 oder 5260.");
         // Dieselben Regeln wie beim Erzeugen, damit nichts Ungültiges vorgeschlagen wird.
         BuildSubject(new RootSubject
         {

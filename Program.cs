@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using TlsCAManager.Components;
 using TlsCAManager.Services;
 
-const int Port = 5259;
+const int Port = 8080;
 
 var builder = WebApplication.CreateBuilder(args);
 
