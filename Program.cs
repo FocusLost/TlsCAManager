@@ -1,4 +1,7 @@
 using System.IO.Compression;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using TlsCAManager.Components;
 using TlsCAManager.Services;
 
@@ -6,18 +9,62 @@ const int Port = 5259;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Nur auf diesem Rechner erreichbar: die Anwendung hat keine Anmeldung und verwaltet den CA-Schlüssel.
-// ListenLocalhost übersteuert auch ASPNETCORE_URLS und launchSettings.json.
-builder.WebHost.ConfigureKestrel(options => options.ListenLocalhost(Port));
-
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var dataDirectory = builder.Configuration["DataDirectory"]
     ?? Path.Combine(builder.Environment.ContentRootPath, "data");
-builder.Services.AddSingleton(new CaService(dataDirectory));
+var caService = new CaService(dataDirectory);
+var access = new AccessService(caService.DataDirectory);
+var https = new HttpsService(caService.DataDirectory);
+builder.Services.AddSingleton(caService);
+builder.Services.AddSingleton(access);
+builder.Services.AddSingleton(https);
+builder.Services.AddSingleton<TransferService>();
+builder.Services.AddScoped<CircuitHandler, AccessCircuitHandler>();
+
+// HTTP nur auf diesem Rechner; HTTPS im Heimnetz nur, wenn in den Einstellungen eingeschaltet.
+// Das Listen hier übersteuert auch ASPNETCORE_URLS und launchSettings.json.
+https.Configure(builder, caService.LoadSettings(), Port);
+// Die Rechnernamen prüft die Zeile weiter unten selbst.
+builder.Configuration["AllowedHosts"] = "*";
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.LoginPath = "/login";
+    options.Cookie.Name = "TlsCAManager.Auth";
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    // Nach einem Passwortwechsel gelten alte Anmeldungen nicht mehr.
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        if (context.Principal?.FindFirst(LoginEndpoints.StampClaim)?.Value != access.Stamp)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync();
+        }
+    };
+});
+// Wie bei den Shellys: ohne vergebenes Passwort darf jeder hinein.
+builder.Services.AddAuthorizationBuilder().AddPolicy("access", policy =>
+    policy.RequireAssertion(context => !access.HasPassword || context.User.Identity?.IsAuthenticated == true));
 
 var app = builder.Build();
+
+if (https.Problem is not null) app.Logger.LogWarning("HTTPS läuft nicht: {Problem}", https.Problem);
+
+// Über einfaches HTTP nur als "localhost" ansprechbar - sonst könnte eine fremde Webseite ihren Namen
+// auf 127.0.0.1 zeigen lassen (DNS-Rebinding). Bei HTTPS schützt davor das Zertifikat.
+app.Use(async (context, next) =>
+{
+    if (!context.Request.IsHttps && context.Request.Host.Host != "localhost")
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+    else
+        await next(context);
+});
+
+// Wird bei jeder Anfrage gelesen und wirkt deshalb ohne Neustart.
+app.UseWhen(context => https.ListeningPort is not null && caService.LoadSettings().RedirectToHttps,
+    branch => branch.UseHttpsRedirection());
 
 if (!app.Environment.IsDevelopment())
 {
@@ -25,21 +72,26 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .RequireAuthorization("access");
+app.MapLogin();
 
 // Downloads. root.key wird bewusst nirgends ausgeliefert.
-app.MapGet("/download/backup", (CaService ca) =>
+var downloads = app.MapGroup("/download").RequireAuthorization("access");
+downloads.MapGet("/backup", (CaService ca) =>
     Results.File(ca.CreateBackup(), "application/zip", $"tlscamanager-sicherung-{DateTime.Now:yyyyMMdd}.zip"));
 
-app.MapGet("/download/root/{id}", (string id, CaService ca) =>
+downloads.MapGet("/root/{id}", (string id, CaService ca) =>
     ca.RootCertificateFile(id) is { } path
         ? Results.File(path, "application/x-x509-ca-cert", ca.RootDownloadName(id) + ".crt")
         : Results.NotFound());
-app.MapGet("/download/{id}/{kind}", (string id, string kind, CaService ca) =>
+downloads.MapGet("/{id}/{kind}", (string id, string kind, CaService ca) =>
 {
     if (kind == "zip")
     {

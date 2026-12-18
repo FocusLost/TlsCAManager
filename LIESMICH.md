@@ -11,6 +11,16 @@ dotnet run
 
 Dann http://localhost:5259 öffnen (geht nur auf diesem Rechner). Beenden mit Strg+C.
 
+## Passwort und HTTPS
+
+Unter Einstellungen → **Sicherheit** lässt sich ein Zugangspasswort vergeben. Ohne Passwort ist der Zugang offen. Vergessen: `data\password.hash` löschen.
+
+Unter Einstellungen → **HTTPS** lässt sich die Anwendung zusätzlich im Heimnetz anbieten (`https://<Rechner>:5443`). Erst das Passwort vergeben, dann ein Serverzertifikat (`.pem`, möglichst auch für `localhost`) hochladen, einschalten, speichern und neu starten. Das Zertifikat liegt mit unverschlüsseltem Schlüssel in `data\https\server.pem`.
+
+## Einstellungen
+
+Das Zahnrad oben rechts legt fest, was bei neuen Zertifikaten vorgeschlagen wird: Gültigkeit und Schlüsselstärke (Vorgabe Stammzertifikat 4096 Bit, Serverzertifikat 3072 Bit) sowie die Organisationsangaben für neue Stammzertifikate. Gespeichert wird in `data\settings.json`.
+
 ## Dateien
 
 | Datei | Wohin |
@@ -27,6 +37,8 @@ Die `.key`-Dateien der Server sind unverschlüsselt.
 - **Windows:** `root.crt` doppelklicken → Zertifikat installieren → Speicher „Vertrauenswürdige Stammzertifizierungsstellen“.
 - **Firefox:** Einstellungen → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.
 - **Android:** in den Einstellungen nach „CA-Zertifikat“ suchen und dort installieren.
+
+**Per QR-Code:** im Reiter „Stammzertifikate“ auf „QR-Code“ klicken und mit dem Gerät scannen. Dafür ist das Zertifikat (nie ein Schlüssel) bis zum Schließen des Dialogs, höchstens 10 Minuten, unter Port 5260 im Heimnetz erreichbar.
 
 ## Erneuern
 

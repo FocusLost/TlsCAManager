@@ -10,6 +10,44 @@
     <link rel="stylesheet" href="@Assets["TlsCAManager.styles.css"]" />
     <ImportMap />
     <HeadOutlet />
+
+    @*
+        Hell/Dunkel wie im SmartEnergyManager. Das Skript steht im <head>, damit die Farbwahl
+        vor dem ersten Zeichnen gilt. Gespeichert wird nur, wenn der Schalter benutzt wird;
+        sonst folgt die Seite dem Betriebssystem.
+    *@
+    <script>
+        window.appTheme = (function () {
+            const KEY = "tlsca-theme";
+            const dark = window.matchMedia("(prefers-color-scheme: dark)");
+
+            function system() {
+                return dark.matches ? "dark" : "light";
+            }
+
+            function stored() {
+                try { return localStorage.getItem(KEY); } catch { return null; }
+            }
+
+            function apply(mode) {
+                document.documentElement.setAttribute("data-bs-theme", mode);
+            }
+
+            function toggle() {
+                // Vom sichtbaren Zustand ausgehen: so schaltet der Knopf auch ohne localStorage hin und her.
+                const next = document.documentElement.getAttribute("data-bs-theme") === "dark" ? "light" : "dark";
+                try { localStorage.setItem(KEY, next); } catch { /* privater Modus: dann nur für diese Sitzung */ }
+                apply(next);
+            }
+
+            apply(stored() || system());
+            dark.addEventListener("change", function () {
+                if (!stored()) apply(system());
+            });
+
+            return { toggle: toggle };
+        })();
+    </script>
 </head>
 
 <body>

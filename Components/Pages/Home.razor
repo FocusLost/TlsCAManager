@@ -2,142 +2,190 @@
 @rendermode InteractiveServer
 @using TlsCAManager.Services
 @inject CaService Ca
+@inject IJSRuntime JS
+@inject TransferService Transfers
+@implements IAsyncDisposable
+@inject AccessService Access
+@inject HttpsService Https
+@inject NavigationManager Nav
 
 <PageTitle>TlsCAManager</PageTitle>
 
-<h1>TlsCAManager</h1>
+<header class="app-bar">
+    <h1>TlsCAManager</h1>
+    <div class="header-actions">
+        @if (_roots.Count > 0)
+        {
+            <a class="header-button" href="download/backup" download
+               title="ZIP mit allen Stammzertifikaten und ihren Schlüsseln. Die Schlüssel sind nur verschlüsselt enthalten; das Passwort bitte getrennt davon aufbewahren.">Sicherung herunterladen</a>
+        }
+        @if (Access.HasPassword)
+        {
+            <form method="post" action="logout">
+                <button type="submit" class="header-button">Abmelden</button>
+            </form>
+        }
+        <button type="button" class="header-button" title="Einstellungen" aria-label="Einstellungen" @onclick="EditSettings">
+            <img src="icons/gear.svg" width="16" height="16" class="icon-adaptive" alt="" />
+        </button>
+        <button type="button" class="header-button" title="Hell / Dunkel umschalten" aria-label="Hell oder Dunkel umschalten"
+                @onclick="ToggleTheme">
+            <img src="icons/circle-half.svg" width="16" height="16" class="icon-adaptive" alt="" />
+        </button>
+    </div>
+</header>
 <p class="hint">Datenverzeichnis: <code>@Ca.DataDirectory</code></p>
+
+@if (Https.ListeningPort is not null && !Access.HasPassword)
+{
+    <div class="message error" role="alert">
+        HTTPS ist im Heimnetz erreichbar, aber es ist kein Zugangspasswort vergeben: jeder im Netz kann Schlüssel
+        herunterladen und Zertifikate löschen. Passwort unter Einstellungen → Sicherheit vergeben.
+    </div>
+}
 
 @if (_dialog == Dialog.None && _error is not null)
 {
     <div class="message error" role="alert">@_error</div>
 }
-@if (_success is not null)
-{
-    <div class="message success" role="status">@_success</div>
-}
-
-<h2>Stammzertifikate</h2>
-@if (_roots.Count > 0)
-{
-    <p>
-        <a class="btn btn-secondary" href="download/backup" download
-           title="ZIP mit allen Stammzertifikaten und ihren verschlüsselten Schlüsseln">Sicherung herunterladen</a>
-        <span class="hint">Enthält die Schlüssel nur verschlüsselt. Das Passwort bitte getrennt davon aufbewahren.</span>
-    </p>
-}
-<div class="table-container">
-    <table>
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Inhaber</th>
-                <th>Gültig bis</th>
-                <th>Serverzertifikate</th>
-                <th class="actions">
-                    <button class="btn btn-primary" @onclick="NewRoot" title="Neues Stammzertifikat" aria-label="Neues Stammzertifikat">
-                        <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
-                    </button>
-                </th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var root in _roots)
-            {
-                <tr @key="root.Id">
-                    <td>
-                        <strong>@root.Name</strong>
-                        @if (!root.Complete)
-                        {
-                            <div class="expiring">unvollständig: root.crt oder root.key fehlt</div>
-                        }
-                    </td>
-                    <td class="hint">@root.Subject</td>
-                    <td class="@ExpiryClass(root.NotAfter)">@root.NotAfter?.ToString("dd.MM.yyyy")</td>
-                    <td>@_issued.Count(c => c.RootId == root.Id)</td>
-                    <td class="actions">
-                        @if (root.HasCertificate)
-                        {
-                            <a class="btn btn-secondary" href="download/root/@root.Id" download>.crt</a>
-                        }
-                        <button class="btn btn-danger" @onclick="() => AskDeleteRoot(root)" title="Löschen" aria-label="Löschen">
-                            <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
-                        </button>
-                    </td>
-                </tr>
-            }
-            @if (_roots.Count == 0)
-            {
-                <tr><td colspan="5" class="hint">Noch keine. Mit „+“ anlegen.</td></tr>
-            }
-        </tbody>
-    </table>
+@* Der Bereich steht immer da, damit Vorleseprogramme neue Meldungen ansagen. Ausgeblendet wird
+   allein über CSS; @key startet die Animation auch bei gleichem Wortlaut neu. *@
+<div class="toast-area" role="status">
+    @if (_success is not null)
+    {
+        <div class="toast" @key="_toastId">
+            <span>@_success</span>
+            <button type="button" title="Schließen" aria-label="Schließen" @onclick="() => _success = null">×</button>
+        </div>
+    }
 </div>
 
-<h2>Serverzertifikate</h2>
-<div class="table-container">
-    <table>
-        <thead>
-            <tr>
-                <th>Namen und IP-Adressen</th>
-                <th>Root-CA</th>
-                <th>Gültig bis</th>
-                <th>Herunterladen</th>
-                <th class="actions">
-                    <button class="btn btn-primary" @onclick="() => NewCertificate()" disabled="@(!_roots.Any(r => r.Complete))"
-                            title="Neues Serverzertifikat" aria-label="Neues Serverzertifikat">
-                        <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
-                    </button>
-                </th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var cert in _issued)
-            {
-                <tr @key="cert.Id">
-                    <td>@string.Join(", ", cert.Names)</td>
-                    <td>
-                        @if (cert.RootName is not null)
-                        {
-                            @cert.RootName
-                        }
-                        else
-                        {
-                            <span class="expiring">gelöschte CA</span>
-                        }
-                    </td>
-                    <td class="@ExpiryClass(cert.NotAfter)">
-                        @cert.NotAfter.ToString("dd.MM.yyyy")
-                        @if (cert.NotAfter < DateTime.Now)
-                        {
-                            <span> (abgelaufen)</span>
-                        }
-                    </td>
-                    <td class="links">
-                        <a href="download/@cert.Id/crt" download>.crt</a>
-                        <a href="download/@cert.Id/key" download>.key</a>
-                        <a href="download/@cert.Id/pem" download title="Zertifikat und privater Schlüssel in einer Datei, z. B. für die FRITZ!Box">.pem</a>
-                        @if (cert.HasPfx)
-                        {
-                            <a href="download/@cert.Id/pfx" download>.pfx</a>
-                        }
-                        <a href="download/@cert.Id/zip" download>.zip</a>
-                    </td>
-                    <td class="actions">
-                        <button class="btn btn-secondary" @onclick="() => NewCertificate(cert)" disabled="@(!_roots.Any(r => r.Complete))">Erneuern</button>
-                        <button class="btn btn-danger" @onclick="() => AskDeleteCertificate(cert)" title="Löschen" aria-label="Löschen">
-                            <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
-                        </button>
-                    </td>
-                </tr>
-            }
-            @if (_issued.Count == 0)
-            {
-                <tr><td colspan="5" class="hint">Noch keine.</td></tr>
-            }
-        </tbody>
-    </table>
+<div class="tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="@(_page == PageTab.Roots ? "true" : "false")"
+            @onclick="() => _page = PageTab.Roots">Stammzertifikate</button>
+    <button type="button" role="tab" aria-selected="@(_page == PageTab.Certificates ? "true" : "false")"
+            @onclick="() => _page = PageTab.Certificates">Serverzertifikate</button>
 </div>
+
+@if (_page == PageTab.Roots)
+{
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Inhaber</th>
+                    <th>Gültig bis</th>
+                    <th>Serverzertifikate</th>
+                    <th class="actions">
+                        <button class="btn btn-primary" @onclick="NewRoot" title="Neues Stammzertifikat" aria-label="Neues Stammzertifikat">
+                            <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
+                        </button>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var root in _roots)
+                {
+                    <tr @key="root.Id">
+                        <td>
+                            <strong>@root.Name</strong>
+                            @if (!root.Complete)
+                            {
+                                <div class="expiring">unvollständig: root.crt oder root.key fehlt</div>
+                            }
+                        </td>
+                        <td class="hint">@root.Subject</td>
+                        <td class="@ExpiryClass(root.NotAfter)">@root.NotAfter?.ToString("dd.MM.yyyy")</td>
+                        <td>@_issued.Count(c => c.RootId == root.Id)</td>
+                        <td class="actions">
+                            @if (root.HasCertificate)
+                            {
+                                <a class="btn btn-secondary" href="download/root/@root.Id" download>.crt</a>
+                                <button class="btn btn-secondary" @onclick="() => ShowTransferAsync(root)"
+                                        title="Per QR-Code auf ein Gerät im Heimnetz übertragen">QR-Code</button>
+                            }
+                            <button class="btn btn-danger" @onclick="() => AskDeleteRoot(root)" title="Löschen" aria-label="Löschen">
+                                <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (_roots.Count == 0)
+                {
+                    <tr><td colspan="5" class="hint">Noch keine. Mit „+“ anlegen.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+}
+else
+{
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Namen und IP-Adressen</th>
+                    <th>Root-CA</th>
+                    <th>Gültig bis</th>
+                    <th>Herunterladen</th>
+                    <th class="actions">
+                        <button class="btn btn-primary" @onclick="() => NewCertificate()" disabled="@(!_roots.Any(r => r.Complete))"
+                                title="Neues Serverzertifikat" aria-label="Neues Serverzertifikat">
+                            <img src="icons/plus-lg.svg" width="18" height="18" class="btn-icon" alt="" />
+                        </button>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var cert in _issued)
+                {
+                    <tr @key="cert.Id">
+                        <td>@string.Join(", ", cert.Names)</td>
+                        <td>
+                            @if (cert.RootName is not null)
+                            {
+                                @cert.RootName
+                            }
+                            else
+                            {
+                                <span class="expiring">gelöschte CA</span>
+                            }
+                        </td>
+                        <td class="@ExpiryClass(cert.NotAfter)">
+                            @cert.NotAfter.ToString("dd.MM.yyyy")
+                            @if (cert.NotAfter < DateTime.Now)
+                            {
+                                <span> (abgelaufen)</span>
+                            }
+                        </td>
+                        <td class="links">
+                            <a href="download/@cert.Id/crt" download>.crt</a>
+                            <a href="download/@cert.Id/key" download>.key</a>
+                            <a href="download/@cert.Id/pem" download title="Zertifikat und privater Schlüssel in einer Datei, z. B. für die FRITZ!Box">.pem</a>
+                            @if (cert.HasPfx)
+                            {
+                                <a href="download/@cert.Id/pfx" download>.pfx</a>
+                            }
+                            <a href="download/@cert.Id/zip" download>.zip</a>
+                        </td>
+                        <td class="actions">
+                            <button class="btn btn-secondary" @onclick="() => NewCertificate(cert)" disabled="@(!_roots.Any(r => r.Complete))">Erneuern</button>
+                            <button class="btn btn-danger" @onclick="() => AskDeleteCertificate(cert)" title="Löschen" aria-label="Löschen">
+                                <img src="icons/trash.svg" width="18" height="18" class="btn-icon" alt="" />
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (_issued.Count == 0)
+                {
+                    <tr><td colspan="5" class="hint">Noch keine.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
 
 @if (_dialog != Dialog.None)
 {
@@ -151,6 +199,8 @@
                     case Dialog.NewCertificate: <span>Neues Serverzertifikat</span> break;
                     case Dialog.DeleteRoot: <span>Stammzertifikat löschen</span> break;
                     case Dialog.DeleteCertificate: <span>Serverzertifikat löschen</span> break;
+                    case Dialog.Settings: <span>Einstellungen</span> break;
+                    case Dialog.Transfer: <span>Auf Gerät übertragen</span> break;
                 }
             </div>
             <div class="dialog-body">
@@ -159,49 +209,202 @@
                     <div class="message error" role="alert">@_error</div>
                 }
 
+                @if (_dialog is Dialog.NewRoot or Dialog.NewCertificate or Dialog.Settings)
+                {
+                    <div class="tabs" role="tablist">
+                        <button type="button" role="tab" aria-selected="@(_tab == DialogTab.General ? "true" : "false")"
+                                @onclick="() => _tab = DialogTab.General">Allgemein</button>
+                        <button type="button" role="tab" aria-selected="@(_tab == DialogTab.Organization ? "true" : "false")"
+                                @onclick="() => _tab = DialogTab.Organization">Organisation</button>
+                        @if (_dialog == Dialog.Settings)
+                        {
+                            <button type="button" role="tab" aria-selected="@(_tab == DialogTab.Security ? "true" : "false")"
+                                    @onclick="() => _tab = DialogTab.Security">Sicherheit</button>
+                            <button type="button" role="tab" aria-selected="@(_tab == DialogTab.Https ? "true" : "false")"
+                                    @onclick="() => _tab = DialogTab.Https">HTTPS</button>
+                        }
+                    </div>
+                }
+
                 @if (_dialog == Dialog.NewRoot)
                 {
-                    <label>Name (CN) <input @bind="_subject.Name" @bind:event="oninput" maxlength="64" /></label>
-                    <p class="hint">Die folgenden Angaben sind freiwillig. Leere Felder kommen nicht ins Zertifikat.</p>
-                    <label>Organisation (O) <input @bind="_subject.Organization" maxlength="64" /></label>
-                    <label>Abteilung (OU) <input @bind="_subject.OrganizationalUnit" maxlength="64" /></label>
-                    <label>Ort (L) <input @bind="_subject.Locality" maxlength="128" /></label>
-                    <label>Bundesland (ST) <input @bind="_subject.State" maxlength="128" /></label>
-                    <label>Land (C) <input @bind="_subject.Country" maxlength="2" placeholder="DE" /></label>
-                    <label>E-Mail (E) <input type="email" @bind="_subject.Email" maxlength="128" /></label>
-                    <label>Gültigkeit in Jahren <input type="number" min="1" max="30" @bind="_caYears" /></label>
-                    <label>Passwort <input type="password" autocomplete="new-password" @bind="_caPassword" @bind:event="oninput" /></label>
-                    <label>Passwort wiederholen <input type="password" autocomplete="new-password" @bind="_caPasswordRepeat" @bind:event="oninput" /></label>
-                    <p class="hint field-hint">Schützt den privaten Schlüssel. Mindestens @CaService.MinPasswordLength Zeichen. Ein vergessenes Passwort lässt sich nicht wiederherstellen.</p>
+                    <div class="tab-panels">
+                        <div role="tabpanel" class="@(_tab == DialogTab.General ? null : "inactive")">
+                            <label>Name (CN) <input @bind="_subject.Name" @bind:event="oninput" maxlength="64" /></label>
+                            <label>Gültigkeit in Jahren <input type="number" min="1" max="30" @bind="_caYears" /></label>
+                            <label>
+                                Schlüsselstärke
+                                <select @bind="_caKeySize">
+                                    @foreach (var size in CaService.KeySizes)
+                                    {
+                                        <option value="@size">RSA @size Bit</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Passwort <input type="password" autocomplete="new-password" @bind="_caPassword" @bind:event="oninput" /></label>
+                            <label>Passwort wiederholen <input type="password" autocomplete="new-password" @bind="_caPasswordRepeat" @bind:event="oninput" /></label>
+                            <p class="hint field-hint">Schützt den privaten Schlüssel. Mindestens @CaService.MinPasswordLength Zeichen. Ein vergessenes Passwort lässt sich nicht wiederherstellen.</p>
+                        </div>
+                        <div role="tabpanel" class="@(_tab == DialogTab.Organization ? null : "inactive")">
+                            <label>Organisation (O) <input @bind="_subject.Organization" maxlength="64" /></label>
+                            <label>Abteilung (OU) <input @bind="_subject.OrganizationalUnit" maxlength="64" /></label>
+                            <label>Ort (L) <input @bind="_subject.Locality" maxlength="128" /></label>
+                            <label>Bundesland (ST) <input @bind="_subject.State" maxlength="128" /></label>
+                            <label>Land (C) <input @bind="_subject.Country" maxlength="2" placeholder="DE" /></label>
+                            <label>E-Mail (E) <input type="email" @bind="_subject.Email" maxlength="128" /></label>
+                            <p class="hint">Diese Angaben sind freiwillig. Leere Felder kommen nicht ins Zertifikat.</p>
+                        </div>
+                    </div>
                 }
                 else if (_dialog == Dialog.NewCertificate)
                 {
-                    <label>
-                        Signieren mit
-                        <select @bind="_rootId" @bind:after="PrefillFromRoot">
-                            <option value="">Bitte wählen …</option>
-                            @foreach (var root in _roots.Where(r => r.Complete))
+                    @* Beide Seiten liegen übereinander, damit der Dialog beim Wechsel nicht seine Höhe ändert. *@
+                    <div class="tab-panels">
+                        <div role="tabpanel" class="@(_tab == DialogTab.General ? null : "inactive")">
+                            <label>
+                                Signieren mit
+                                <select @bind="_rootId" @bind:after="PrefillFromRoot">
+                                    <option value="">Bitte wählen …</option>
+                                    @foreach (var root in _roots.Where(r => r.Complete))
+                                    {
+                                        <option value="@root.Id">@root.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>
+                                Namen und IPs
+                                <textarea rows="3" placeholder="sem.home.arpa&#10;192.168.1.20" @bind="_names" @bind:event="oninput"></textarea>
+                            </label>
+                            <p class="hint field-hint">Rechnernamen und IP-Adressen, eine Angabe je Zeile.</p>
+                            <label>Gültigkeit in Tagen <input type="number" min="1" max="3650" @bind="_days" /></label>
+                            <label>
+                                Schlüsselstärke
+                                <select @bind="_keySize">
+                                    @foreach (var size in CaService.KeySizes)
+                                    {
+                                        <option value="@size">RSA @size Bit</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>CA-Passwort <input type="password" autocomplete="current-password" @bind="_issuePassword" @bind:event="oninput" /></label>
+                            <label>PFX-Passwort <input type="password" autocomplete="new-password" @bind="_pfxPassword" /></label>
+                            <p class="hint field-hint">Nur ausfüllen, wenn auch eine .pfx-Datei gebraucht wird.</p>
+                        </div>
+                        <div role="tabpanel" class="@(_tab == DialogTab.Organization ? null : "inactive")">
+                            <label>Organisation (O) <input @bind="_certSubject.Organization" maxlength="64" /></label>
+                            <label>Abteilung (OU) <input @bind="_certSubject.OrganizationalUnit" maxlength="64" /></label>
+                            <label>Ort (L) <input @bind="_certSubject.Locality" maxlength="128" /></label>
+                            <label>Bundesland (ST) <input @bind="_certSubject.State" maxlength="128" /></label>
+                            <label>Land (C) <input @bind="_certSubject.Country" maxlength="2" placeholder="DE" /></label>
+                            <label>E-Mail (E) <input type="email" @bind="_certSubject.Email" maxlength="128" /></label>
+                            <p class="hint">Diese Angaben sind freiwillig und aus der gewählten CA vorbelegt. Leere Felder kommen nicht ins Zertifikat.</p>
+                        </div>
+                    </div>
+                }
+                else if (_dialog == Dialog.Settings)
+                {
+                    <div class="tab-panels">
+                        <div role="tabpanel" class="@(_tab == DialogTab.General ? null : "inactive")">
+                            <p><b>Stammzertifikate</b></p>
+                            <label>Gültigkeit in Jahren <input type="number" min="1" max="30" @bind="_settings.RootYears" /></label>
+                            <label>
+                                Schlüsselstärke
+                                <select @bind="_settings.RootKeySize">
+                                    @foreach (var size in CaService.KeySizes)
+                                    {
+                                        <option value="@size">RSA @size Bit</option>
+                                    }
+                                </select>
+                            </label>
+                            <p><b>Serverzertifikate</b></p>
+                            <label>Gültigkeit in Tagen <input type="number" min="1" max="3650" @bind="_settings.ServerDays" /></label>
+                            <label>
+                                Schlüsselstärke
+                                <select @bind="_settings.ServerKeySize">
+                                    @foreach (var size in CaService.KeySizes)
+                                    {
+                                        <option value="@size">RSA @size Bit</option>
+                                    }
+                                </select>
+                            </label>
+                            <p class="hint">Die Werte werden in neuen Dialogen vorgeschlagen. Vorhandene Zertifikate ändern sich nicht.</p>
+                        </div>
+                        <div role="tabpanel" class="@(_tab == DialogTab.Organization ? null : "inactive")">
+                            <label>Organisation (O) <input @bind="_settings.Organization" maxlength="64" /></label>
+                            <label>Abteilung (OU) <input @bind="_settings.OrganizationalUnit" maxlength="64" /></label>
+                            <label>Ort (L) <input @bind="_settings.Locality" maxlength="128" /></label>
+                            <label>Bundesland (ST) <input @bind="_settings.State" maxlength="128" /></label>
+                            <label>Land (C) <input @bind="_settings.Country" maxlength="2" placeholder="DE" /></label>
+                            <label>E-Mail (E) <input type="email" @bind="_settings.Email" maxlength="128" /></label>
+                            <p class="hint">Vorbelegung für neue Stammzertifikate. Serverzertifikate übernehmen die Angaben aus der gewählten CA.</p>
+                        </div>
+                        <div role="tabpanel" class="@(_tab == DialogTab.Security ? null : "inactive")">
+                            <p class="hint">
+                                @(Access.HasPassword ? "Ein Zugangspasswort ist vergeben." : "Kein Zugangspasswort: der Zugang ist offen.")
+                            </p>
+                            @if (Access.HasPassword)
                             {
-                                <option value="@root.Id">@root.Name</option>
+                                <label>Bisheriges Passwort <input type="password" autocomplete="current-password" @bind="_accessCurrent" /></label>
                             }
-                        </select>
-                    </label>
-                    <label>
-                        Namen und IPs
-                        <textarea rows="3" placeholder="sem.home.arpa&#10;192.168.1.20" @bind="_names" @bind:event="oninput"></textarea>
-                    </label>
-                    <p class="hint field-hint">Rechnernamen und IP-Adressen, eine Angabe je Zeile.</p>
-                    <p class="hint">Die folgenden Angaben sind freiwillig und aus der gewählten CA vorbelegt. Leere Felder kommen nicht ins Zertifikat.</p>
-                    <label>Organisation (O) <input @bind="_certSubject.Organization" maxlength="64" /></label>
-                    <label>Abteilung (OU) <input @bind="_certSubject.OrganizationalUnit" maxlength="64" /></label>
-                    <label>Ort (L) <input @bind="_certSubject.Locality" maxlength="128" /></label>
-                    <label>Bundesland (ST) <input @bind="_certSubject.State" maxlength="128" /></label>
-                    <label>Land (C) <input @bind="_certSubject.Country" maxlength="2" placeholder="DE" /></label>
-                    <label>E-Mail (E) <input type="email" @bind="_certSubject.Email" maxlength="128" /></label>
-                    <label>Gültigkeit in Tagen <input type="number" min="1" max="3650" @bind="_days" /></label>
-                    <label>CA-Passwort <input type="password" autocomplete="current-password" @bind="_issuePassword" @bind:event="oninput" /></label>
-                    <label>PFX-Passwort <input type="password" autocomplete="new-password" @bind="_pfxPassword" /></label>
-                    <p class="hint field-hint">Nur ausfüllen, wenn auch eine .pfx-Datei gebraucht wird.</p>
+                            <label>Neues Passwort <input type="password" autocomplete="new-password" @bind="_accessPassword" /></label>
+                            <label>Wiederholen <input type="password" autocomplete="new-password" @bind="_accessRepeat" /></label>
+                            <p class="hint field-hint">
+                                Mindestens @CaService.MinPasswordLength Zeichen. Beide Felder leer lassen entfernt das Passwort.
+                                Vergessen: die Datei <code>password.hash</code> im Datenverzeichnis löschen.
+                            </p>
+                            <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="ChangeAccessAsync">Passwort übernehmen</button>
+                        </div>
+                        <div role="tabpanel" class="@(_tab == DialogTab.Https ? null : "inactive")">
+                            <label class="check"><input type="checkbox" @bind="_settings.HttpsEnabled" /> HTTPS im Heimnetz anbieten</label>
+                            <label>HTTPS-Port <input type="number" min="1" max="65535" @bind="_settings.HttpsPort" /></label>
+                            <label class="check"><input type="checkbox" @bind="_settings.RedirectToHttps" /> Aufrufe über HTTP auf HTTPS umleiten</label>
+                            <p class="hint">
+                                @(Https.ListeningPort is { } running ? $"HTTPS läuft auf Port {running}." : "HTTPS läuft nicht.")
+                                @Https.Problem
+                                Ein/Aus und Port gelten nach Speichern und Neustart der Anwendung.
+                            </p>
+                            @if (Https.Info is { } info)
+                            {
+                                <p>Zertifikat für @string.Join(", ", info.Names), gültig bis @info.NotAfter.ToString("dd.MM.yyyy")
+                                    <button type="button" class="btn btn-danger" @onclick="RemoveHttpsCertificate">Entfernen</button></p>
+                            }
+                            else
+                            {
+                                <p>Noch kein Zertifikat hochgeladen.</p>
+                            }
+                            <InputFile OnChange="UploadCertificateAsync" accept=".pem" />
+                            <p class="hint">
+                                Die <code>.pem</code>-Datei eines Serverzertifikats (Reiter „Serverzertifikate“). Es sollte den
+                                Rechnernamen, die IP-Adresse und <code>localhost</code> enthalten. Gilt sofort, ohne Speichern.
+                            </p>
+                        </div>
+                    </div>
+                }
+                else if (_dialog == Dialog.Transfer)
+                {
+                    <p>QR-Code mit dem Gerät scannen, das <b>@_transferRoot!.Name</b> vertrauen soll. Es muss im selben Netz sein.</p>
+                    @if (_addresses.Count > 1)
+                    {
+                        <label>
+                            Netzwerkadresse
+                            <select @bind="_address" @bind:after="StartTransferAsync">
+                                @foreach (var address in _addresses)
+                                {
+                                    <option value="@address.ToString()">@address</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    @if (_transfer is not null)
+                    {
+                        <div class="qr">@((MarkupString)_transfer.QrSvg)</div>
+                        <p><code>@_transfer.Url</code></p>
+                        <p class="hint">
+                            Gültig bis @_transfer.ValidUntil.ToString("HH:mm") Uhr oder bis dieser Dialog geschlossen wird.
+                            Fragt die Windows-Firewall nach, den Zugriff für private Netzwerke erlauben.
+                        </p>
+                        <p class="hint">Fingerabdruck (SHA-256) zum Vergleichen am Gerät:<br /><code>@_transfer.Fingerprint</code></p>
+                    }
                 }
                 else if (_dialog == Dialog.DeleteRoot)
                 {
@@ -234,6 +437,9 @@
                     case Dialog.NewCertificate:
                         <button class="btn btn-primary" disabled="@(!IssueInputComplete || _busy)" @onclick="IssueAsync">@(_busy ? "Wird erzeugt …" : "Erzeugen")</button>
                         break;
+                    case Dialog.Settings:
+                        <button class="btn btn-primary" disabled="@_busy" @onclick="SaveSettingsAsync">Speichern</button>
+                        break;
                     case Dialog.DeleteRoot:
                         <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteRootAsync">Löschen</button>
                         break;
@@ -241,31 +447,42 @@
                         <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteCertificateAsync">Löschen</button>
                         break;
                 }
-                <button class="btn btn-secondary" id="Cancel" disabled="@_busy" @onclick="Close">Abbrechen</button>
+                <button class="btn btn-secondary" id="Cancel" disabled="@_busy" @onclick="Close">@(_dialog == Dialog.Transfer ? "Schließen" : "Abbrechen")</button>
             </div>
         </div>
     </div>
 }
 
 @code {
-    private enum Dialog { None, NewRoot, NewCertificate, DeleteRoot, DeleteCertificate }
+    private enum Dialog { None, NewRoot, NewCertificate, DeleteRoot, DeleteCertificate, Settings, Transfer }
+
+    private enum DialogTab { General, Organization, Security, Https }
+
+    private enum PageTab { Roots, Certificates }
+
+    private PageTab _page;
 
     private IReadOnlyList<RootInfo> _roots = [];
     private IReadOnlyList<CertInfo> _issued = [];
     private Dialog _dialog;
     private string? _error;
     private string? _success;
+    private int _toastId;
     private bool _busy;
 
     private RootSubject _subject = new();
-    private int _caYears = 10;
+    private int _caYears;
+    private int _caKeySize;
     private string _caPassword = "";
     private string _caPasswordRepeat = "";
 
+    private DialogTab _tab;
     private string _rootId = "";
     private RootSubject _certSubject = new();
     private string _names = "";
-    private int _days = 3650;
+    private int _days;
+    private int _keySize;
+    private Settings _settings = new();
     private string _issuePassword = "";
     private string _pfxPassword = "";
 
@@ -273,13 +490,63 @@
     private bool _deleteChildren;
     private CertInfo? _deleteCertificate;
 
+    private string _accessCurrent = "";
+    private string _accessPassword = "";
+    private string _accessRepeat = "";
+
+    private RootInfo? _transferRoot;
+    private Transfer? _transfer;
+    private IReadOnlyList<System.Net.IPAddress> _addresses = [];
+    private string _address = "";
+
     private bool RootInputComplete =>
         !string.IsNullOrWhiteSpace(_subject.Name) && _caPassword.Length >= CaService.MinPasswordLength && _caPassword == _caPasswordRepeat;
 
     private bool IssueInputComplete =>
         _rootId.Length > 0 && !string.IsNullOrWhiteSpace(_names) && _issuePassword.Length > 0;
 
-    protected override void OnInitialized() => Reload();
+    protected override void OnInitialized()
+    {
+        Reload();
+        Access.Changed += OnAccessChanged;
+    }
+
+    // Nach einem Passwortwechsel alle offenen Seiten neu laden: sie landen dann bei der Anmeldung.
+    private void OnAccessChanged() => _ = InvokeAsync(() => Nav.NavigateTo("", forceLoad: true));
+
+    private async Task ChangeAccessAsync()
+    {
+        _error = null;
+        try
+        {
+            await Task.Run(() => Access.Change(_accessCurrent, _accessPassword, _accessRepeat));
+        }
+        catch (Exception ex) when (ex is CaException or IOException or UnauthorizedAccessException)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task UploadCertificateAsync(InputFileChangeEventArgs e)
+    {
+        _error = _success = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(64 * 1024));
+            await Https.ReplaceAsync(await reader.ReadToEndAsync());
+            _success = "HTTPS-Zertifikat übernommen.";
+            _toastId++;
+        }
+        catch (Exception ex) when (ex is CaException or IOException or UnauthorizedAccessException)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void RemoveHttpsCertificate() => Https.Remove();
+
+    // Die Wahl lebt im Browser (localStorage), nicht im Server-Zustand.
+    private async Task ToggleTheme() => await JS.InvokeVoidAsync("appTheme.toggle");
 
     private void Reload()
     {
@@ -300,8 +567,10 @@
     {
         _dialog = Dialog.None;
         _error = null;
+        _ = StopTransferAsync();
         // Passwörter nicht länger als nötig behalten.
         _caPassword = _caPasswordRepeat = _issuePassword = _pfxPassword = "";
+        _accessCurrent = _accessPassword = _accessRepeat = "";
     }
 
     private void HandleKeyDown(KeyboardEventArgs e)
@@ -311,10 +580,20 @@
 
     private void NewRoot()
     {
-        _subject = new RootSubject();
-        // Der vorgeschlagene Name darf noch nicht vergeben sein.
-        if (_roots.Any(r => r.Name == _subject.Name)) _subject.Name = "";
-        _caYears = 10;
+        var settings = Ca.LoadSettings();
+        _subject = new RootSubject
+        {
+            Name = Ca.SuggestRootName(settings.Organization),
+            Organization = settings.Organization,
+            OrganizationalUnit = settings.OrganizationalUnit,
+            Locality = settings.Locality,
+            State = settings.State,
+            Country = settings.Country,
+            Email = settings.Email,
+        };
+        _caYears = settings.RootYears;
+        _caKeySize = settings.RootKeySize;
+        _tab = DialogTab.General;
         Open(Dialog.NewRoot);
     }
 
@@ -325,10 +604,73 @@
         _rootId = usable.FirstOrDefault(r => r.Id == renew?.RootId)?.Id
             ?? (usable.Count == 1 ? usable[0].Id : "");
         _names = renew is null ? "" : string.Join('\n', renew.Names);
-        _days = 3650;
+        // Auch beim Erneuern gelten die Standardwerte: es entsteht ohnehin ein neuer Schlüssel.
+        var settings = Ca.LoadSettings();
+        _days = settings.ServerDays;
+        _keySize = settings.ServerKeySize;
         PrefillFromRoot();
+        _tab = DialogTab.General;
         Open(Dialog.NewCertificate);
     }
+
+    private async Task ShowTransferAsync(RootInfo root)
+    {
+        _transferRoot = root;
+        _addresses = TransferService.LocalAddresses();
+        _address = _addresses.FirstOrDefault()?.ToString() ?? "";
+        Open(Dialog.Transfer);
+        await StartTransferAsync();
+    }
+
+    private async Task StartTransferAsync()
+    {
+        _error = null;
+        await StopTransferAsync();
+        if (Ca.RootCertificateFile(_transferRoot!.Id) is not { } path || _address.Length == 0)
+        {
+            _error = _address.Length == 0 ? "Dieser Rechner hat keine Netzwerkverbindung." : "Das Zertifikat gibt es nicht mehr.";
+            return;
+        }
+
+        try
+        {
+            var transfer = await Transfers.StartAsync(System.Net.IPAddress.Parse(_address), path,
+                _transferRoot.Name, Ca.RootDownloadName(_transferRoot.Id));
+            // Der Dialog kann inzwischen geschlossen worden sein.
+            if (_dialog == Dialog.Transfer) _transfer = transfer;
+            else await Transfers.StopAsync(transfer.Id);
+        }
+        catch (CaException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task StopTransferAsync()
+    {
+        if (_transfer is not { } transfer) return;
+        _transfer = null;
+        await Transfers.StopAsync(transfer.Id);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Access.Changed -= OnAccessChanged;
+        await StopTransferAsync();
+    }
+
+    private void EditSettings()
+    {
+        _settings = Ca.LoadSettings();
+        _tab = DialogTab.General;
+        Open(Dialog.Settings);
+    }
+
+    private Task SaveSettingsAsync() => RunAsync(() =>
+    {
+        Ca.SaveSettings(_settings);
+        return "Einstellungen gespeichert.";
+    });
 
     /// <summary>Beim Öffnen und bei jedem Wechsel der CA: deren Angaben in die Felder übernehmen.</summary>
     private void PrefillFromRoot() => _certSubject = Ca.RootSubjectOf(_rootId);
@@ -348,13 +690,13 @@
 
     private Task CreateRootAsync() => RunAsync(() =>
     {
-        Ca.CreateRoot(_subject, _caYears, _caPassword, _caPasswordRepeat);
+        Ca.CreateRoot(_subject, _caYears, _caPassword, _caPasswordRepeat, _caKeySize);
         return "Stammzertifikat erzeugt.";
     });
 
     private Task IssueAsync() => RunAsync(() =>
     {
-        var cert = Ca.CreateServerCertificate(_rootId, _names, _days, _issuePassword, _pfxPassword, _certSubject);
+        var cert = Ca.CreateServerCertificate(_rootId, _names, _days, _issuePassword, _pfxPassword, _certSubject, _keySize);
         return $"Zertifikat für {string.Join(", ", cert.Names)} erzeugt.";
     });
 
@@ -381,6 +723,7 @@
             var message = await Task.Run(action);
             Close();
             _success = message;
+            _toastId++;
         }
         catch (CaException ex)
         {

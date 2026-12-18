@@ -23,7 +23,7 @@ public sealed record RootInfo(string Id, string Name, string Subject, DateTime? 
 /// <summary>Angaben zum Inhaber des Stammzertifikats. Pflicht ist nur der Name.</summary>
 public sealed class RootSubject
 {
-    public string Name { get; set; } = "Heimnetz Root CA";
+    public string Name { get; set; } = "";
     public string Organization { get; set; } = "";
     public string OrganizationalUnit { get; set; } = "";
     public string Locality { get; set; } = "";
@@ -89,6 +89,24 @@ public sealed partial class CaService
         return [.. result.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)];
     }
 
+    /// <summary>
+    /// Namensvorschlag für ein neues Stammzertifikat: Organisation, "Root CA" und Jahr. Ist der Name
+    /// schon vergeben, kommt eine Nummer dazu.
+    /// </summary>
+    public string SuggestRootName(string organization)
+    {
+        var taken = ListRoots().Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var number = 1; ; number++)
+        {
+            var suffix = $"Root CA {DateTime.Now.Year}" + (number > 1 ? $" ({number})" : "");
+            var prefix = organization.Trim();
+            // Der Name (CN) darf höchstens 64 Zeichen lang sein.
+            if (prefix.Length > 63 - suffix.Length) prefix = prefix[..(63 - suffix.Length)].TrimEnd();
+            var name = prefix.Length > 0 ? $"{prefix} {suffix}" : suffix;
+            if (!taken.Contains(name)) return name;
+        }
+    }
+
     /// <summary>Die Inhaberangaben eines Stammzertifikats, zum Vorbelegen neuer Serverzertifikate.</summary>
     public RootSubject RootSubjectOf(string rootId)
     {
@@ -114,11 +132,12 @@ public sealed partial class CaService
         return result;
     }
 
-    public void CreateRoot(RootSubject who, int years, string password, string passwordRepeat)
+    public void CreateRoot(RootSubject who, int years, string password, string passwordRepeat, int keySize = 4096)
     {
         var subject = BuildSubject(who);
         var name = who.Name.Trim();
-        if (years is < 1 or > 30) throw new CaException("Die Gültigkeit muss zwischen 1 und 30 Jahren liegen.");
+        CheckYears(years);
+        CheckKeySize(keySize);
         if (password.Length < MinPasswordLength)
             throw new CaException($"Das Passwort braucht mindestens {MinPasswordLength} Zeichen.");
         if (password != passwordRepeat) throw new CaException("Die beiden Passwörter stimmen nicht überein.");
@@ -129,7 +148,7 @@ public sealed partial class CaService
             if (ListRoots().Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)))
                 throw new CaException($"Es gibt bereits ein Stammzertifikat „{name}“. Bitte einen anderen Namen wählen.");
 
-            using var key = RSA.Create(4096);
+            using var key = RSA.Create(keySize);
             var request = new CertificateRequest(subject.Build(), key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(
@@ -264,17 +283,19 @@ public sealed partial class CaService
     }
 
     public CertInfo CreateServerCertificate(
-        string rootId, string names, int days, string caPassword, string? pfxPassword, RootSubject? who = null)
+        string rootId, string names, int days, string caPassword, string? pfxPassword, RootSubject? who = null,
+        int keySize = 3072)
     {
         var (dns, ips) = ParseNames(names);
-        if (days is < 1 or > 3650) throw new CaException("Die Gültigkeit muss zwischen 1 und 3650 Tagen liegen.");
+        CheckDays(days);
+        CheckKeySize(keySize);
         if (!string.IsNullOrEmpty(pfxPassword) && pfxPassword.Length < MinPasswordLength)
             throw new CaException($"Das PFX-Passwort braucht mindestens {MinPasswordLength} Zeichen.");
 
         lock (_lock)
         {
             using var ca = LoadCa(rootId, caPassword);
-            using var key = RSA.Create(2048);
+            using var key = RSA.Create(keySize);
 
             var commonName = dns.Count > 0 ? dns[0] : ips[0].ToString();
             // Der CN ist auf 64 Zeichen begrenzt; maßgeblich ist ohnehin die Liste der alternativen Namen.
