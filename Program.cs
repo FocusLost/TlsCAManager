@@ -16,8 +16,10 @@ builder.Services.AddRazorComponents()
 var dataDirectory = builder.Configuration["DataDirectory"]
     ?? Path.Combine(builder.Environment.ContentRootPath, "data");
 // Im Container (NAS) muss die Anwendung schon beim ersten Start aus dem Heimnetz per HTTP erreichbar
-// sein, sonst ließe sie sich nicht einrichten. Unter Windows bleibt HTTP auf diesem Rechner.
+// sein, sonst ließe sie sich nicht einrichten. Beim Entwickeln ebenso, damit sich alles wie auf dem NAS
+// verhält. Sonst bleibt HTTP auf diesem Rechner.
 var inContainer = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+var httpInLan = inContainer || builder.Environment.IsDevelopment();
 
 // Im Container die Schlüssel für die Anmelde-Cookies bei den Daten ablegen, sonst müsste man sich
 // nach jedem neuen Container wieder anmelden.
@@ -32,12 +34,12 @@ var https = new HttpsService(caService.DataDirectory);
 builder.Services.AddSingleton(caService);
 builder.Services.AddSingleton(access);
 builder.Services.AddSingleton(https);
-builder.Services.AddSingleton(_ => new TransferService(inContainer ? Port : null));
+builder.Services.AddSingleton(_ => new TransferService(httpInLan ? Port : null));
 builder.Services.AddScoped<CircuitHandler, AccessCircuitHandler>();
 
 // HTTPS im Heimnetz nur, wenn in den Einstellungen eingeschaltet.
 // Das Listen hier übersteuert auch ASPNETCORE_URLS und launchSettings.json.
-https.Configure(builder, caService.LoadSettings(), Port, httpInLan: inContainer);
+https.Configure(builder, caService.LoadSettings(), Port, httpInLan: httpInLan);
 // Die Rechnernamen prüft die Zeile weiter unten selbst.
 builder.Configuration["AllowedHosts"] = "*";
 
@@ -68,7 +70,7 @@ if (https.Problem is not null) app.Logger.LogWarning("HTTPS läuft nicht: {Probl
 // auf 127.0.0.1 zeigen lassen (DNS-Rebinding). Bei HTTPS schützt davor das Zertifikat.
 app.Use(async (context, next) =>
 {
-    if (!inContainer && !context.Request.IsHttps && context.Request.Host.Host != "localhost")
+    if (!httpInLan && !context.Request.IsHttps && context.Request.Host.Host != "localhost")
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
     else
         await next(context);
