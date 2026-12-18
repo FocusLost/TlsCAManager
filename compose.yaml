@@ -1,0 +1,12 @@
+# Für den Container Manager (Projekt). Diese Datei nach docker/tlscamanager auf dem NAS kopieren,
+# daneben liegt der Ordner data.
+services:
+  tlscamanager:
+    image: tlscamanager:latest
+    container_name: tlscamanager
+    # Das Image wird aus der .tar importiert, es gibt keine Registry, aus der es zu laden wäre.
+    pull_policy: never
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
