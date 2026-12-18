@@ -19,7 +19,7 @@ Dann http://localhost:8080 öffnen (geht nur auf diesem Rechner). Beenden mit St
 
 1. Container Manager → Image → Aktion → Importieren → `tlscamanager.tar`.
 2. Aus dem Image einen Container erstellen: Netzwerk „dasselbe wie der Docker-Host“, automatischen Neustart einschalten, Ordner `docker/tlscamanager/data` nach `/app/data` (Lesen/Schreiben) einbinden.
-3. `http://<NAS>:8080` öffnen. Ggf. in der DSM-Firewall die Ports 8080, 8443 und 5260 (QR-Code) für das Heimnetz freigeben.
+3. `http://<NAS>:8080` öffnen. Ggf. in der DSM-Firewall die Ports 8080 und 8443 für das Heimnetz freigeben.
 
 **Danach gleich absichern** (bis dahin ist der Zugang für jeden im Heimnetz offen):
 
@@ -58,7 +58,7 @@ Die `.key`-Dateien der Server sind unverschlüsselt.
 - **Firefox:** Einstellungen → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.
 - **Android:** in den Einstellungen nach „CA-Zertifikat“ suchen und dort installieren.
 
-**Per QR-Code:** im Reiter „Stammzertifikate“ auf „QR-Code“ klicken und mit dem Gerät scannen. Dafür ist das Zertifikat (nie ein Schlüssel) bis zum Schließen des Dialogs, höchstens 10 Minuten, unter Port 5260 im Heimnetz erreichbar.
+**Per QR-Code:** im Reiter „Stammzertifikate“ auf „QR-Code“ klicken und mit dem Gerät scannen. Dafür ist das Zertifikat (nie ein Schlüssel) bis zum Schließen des Dialogs, höchstens 10 Minuten, im Heimnetz erreichbar, ohne Anmeldung: auf dem NAS über Port 8080, unter Windows über einen eigenen Port 5260.
 
 ## Erneuern
 

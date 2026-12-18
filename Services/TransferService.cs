@@ -12,11 +12,12 @@ namespace TlsCAManager.Services;
 public sealed record Transfer(Guid Id, string Url, string QrSvg, string Fingerprint, DateTime ValidUntil);
 
 /// <summary>
-/// Gibt ein einzelnes Stammzertifikat befristet im Heimnetz frei. Die eigentliche Anwendung bleibt
-/// auf localhost; dafür läuft hier ein eigener, winziger Webserver, der nichts außer diesem
+/// Gibt ein einzelnes Stammzertifikat befristet im Heimnetz frei, ohne Anmeldung und ohne HTTPS (das
+/// Gerät kennt die CA ja noch nicht). Ist die Anwendung selbst per HTTP im Heimnetz erreichbar (NAS),
+/// läuft das über ihren Port; sonst startet ein eigener, winziger Webserver, der nichts außer diesem
 /// Zertifikat (und einer Anleitung) ausliefern kann. Private Schlüssel bekommt er nie zu sehen.
 /// </summary>
-public sealed class TransferService : IAsyncDisposable
+public sealed class TransferService(int? mainHttpPort = null) : IAsyncDisposable
 {
     public const int Port = 5260;
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
@@ -25,6 +26,18 @@ public sealed class TransferService : IAsyncDisposable
     private WebApplication? _server;
     private CancellationTokenSource? _expiry;
     private Guid _id;
+    private volatile RequestDelegate? _handler;
+
+    /// <summary>Läuft die Freigabe über den Port der Anwendung?</summary>
+    public bool UsesMainPort => mainHttpPort is not null;
+
+    /// <summary>Beantwortet Aufrufe unter /transfer, die über den Port der Anwendung kommen.</summary>
+    public Task HandleAsync(HttpContext context)
+    {
+        if (_handler is { } handler) return handler(context);
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return Task.CompletedTask;
+    }
 
     /// <summary>IPv4-Adressen dieses Rechners; die mit Standardgateway (das eigentliche Heimnetz) zuerst.</summary>
     public static IReadOnlyList<IPAddress> LocalAddresses() =>
@@ -59,20 +72,17 @@ public sealed class TransferService : IAsyncDisposable
         {
             await StopServerAsync();
 
-            // Leerer Builder: keine Einstellungen aus appsettings.json (dort ist nur "localhost" erlaubt).
-            var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-            builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(address, Port));
-            var server = builder.Build();
-            server.Run(async context =>
+            var root = $"/transfer/{token}";
+            RequestDelegate handler = async context =>
             {
                 var path = context.Request.Path.Value;
                 context.Response.Headers.CacheControl = "no-store";
-                if (DateTime.Now < validUntil && path == $"/{token}")
+                if (DateTime.Now < validUntil && path == root)
                 {
                     context.Response.ContentType = "text/html; charset=utf-8";
-                    await context.Response.WriteAsync(Page(name, $"/{token}/{fileName}.crt", fingerprint));
+                    await context.Response.WriteAsync(Page(name, $"{root}/{fileName}.crt", fingerprint));
                 }
-                else if (DateTime.Now < validUntil && path == $"/{token}/{fileName}.crt")
+                else if (DateTime.Now < validUntil && path == $"{root}/{fileName}.crt")
                 {
                     context.Response.ContentType = "application/x-x509-ca-cert";
                     context.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}.crt\"";
@@ -82,24 +92,36 @@ public sealed class TransferService : IAsyncDisposable
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
                 }
-            });
+            };
 
-            try
+            if (mainHttpPort is null)
             {
-                await server.StartAsync();
-            }
-            catch (Exception ex) when (ex is IOException or SocketException)
-            {
-                await server.DisposeAsync();
-                throw new CaException($"Die Freigabe auf {address}:{Port} ließ sich nicht starten: {ex.Message}");
-            }
+                // Leerer Builder: keine Einstellungen aus appsettings.json (dort ist nur "localhost" erlaubt).
+                var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+                builder.WebHost.UseKestrelCore().ConfigureKestrel(options => options.Listen(address, Port));
+                var server = builder.Build();
+                server.Run(handler);
 
-            _server = server;
+                try
+                {
+                    await server.StartAsync();
+                }
+                catch (Exception ex) when (ex is IOException or SocketException)
+                {
+                    await server.DisposeAsync();
+                    throw new CaException($"Die Freigabe auf {address}:{Port} ließ sich nicht starten: {ex.Message}");
+                }
+                _server = server;
+            }
+            else
+            {
+                _handler = handler;
+            }
             _id = Guid.NewGuid();
             _expiry = new CancellationTokenSource();
             _ = ExpireAsync(_id, _expiry.Token);
 
-            var url = $"http://{address}:{Port}/{token}";
+            var url = $"http://{address}:{mainHttpPort ?? Port}{root}";
             using var data = QRCodeGenerator.GenerateQrCode(url, QRCodeGenerator.ECCLevel.M);
             using var qr = new SvgQRCode(data);
             var svg = qr.GetGraphic(5);
@@ -143,6 +165,7 @@ public sealed class TransferService : IAsyncDisposable
         _expiry?.Cancel();
         _expiry?.Dispose();
         _expiry = null;
+        _handler = null;
         if (_server is null) return;
 
         await _server.StopAsync();

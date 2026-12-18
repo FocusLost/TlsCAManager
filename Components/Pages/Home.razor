@@ -422,7 +422,10 @@ else
                         <p><code>@_transfer.Url</code></p>
                         <p class="hint">
                             Gültig bis @_transfer.ValidUntil.ToString("HH:mm") Uhr oder bis dieser Dialog geschlossen wird.
-                            Fragt die Windows-Firewall nach, den Zugriff für private Netzwerke erlauben.
+                            @if (!Transfers.UsesMainPort)
+                            {
+                                <text>Fragt die Windows-Firewall nach, den Zugriff für private Netzwerke erlauben.</text>
+                            }
                         </p>
                         <p class="hint">Fingerabdruck (SHA-256) zum Vergleichen am Gerät:<br /><code>@_transfer.Fingerprint</code></p>
                     }

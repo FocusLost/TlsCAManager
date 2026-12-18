@@ -32,7 +32,7 @@ var https = new HttpsService(caService.DataDirectory);
 builder.Services.AddSingleton(caService);
 builder.Services.AddSingleton(access);
 builder.Services.AddSingleton(https);
-builder.Services.AddSingleton<TransferService>();
+builder.Services.AddSingleton(_ => new TransferService(inContainer ? Port : null));
 builder.Services.AddScoped<CircuitHandler, AccessCircuitHandler>();
 
 // HTTPS im Heimnetz nur, wenn in den Einstellungen eingeschaltet.
@@ -73,6 +73,11 @@ app.Use(async (context, next) =>
     else
         await next(context);
 });
+
+// QR-Übertragung: bewusst vor Umleitung und Anmeldung, das Gerät hat noch weder CA noch Passwort.
+var transfers = app.Services.GetRequiredService<TransferService>();
+app.Use((context, next) =>
+    context.Request.Path.StartsWithSegments("/transfer") ? transfers.HandleAsync(context) : next(context));
 
 // Wird bei jeder Anfrage gelesen und wirkt deshalb ohne Neustart.
 app.UseWhen(context => https.ListeningPort is not null && caService.LoadSettings().RedirectToHttps,
