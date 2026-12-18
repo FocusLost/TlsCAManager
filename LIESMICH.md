@@ -33,6 +33,10 @@ Dann http://localhost:8080 öffnen. Beenden mit Strg+C.
 
 Den Datenordner nur Administratoren zugänglich machen und die Anwendung nicht ins Internet freigeben (keine Portweiterleitung).
 
+## Als App installieren (PWA)
+
+Über HTTPS mit installierter Root-CA lässt sich die Seite als App installieren: in Chrome/Edge am PC über das Symbol in der Adresszeile, unter Android im Menü „App installieren“, am iPhone über Teilen → „Zum Home-Bildschirm“. Ohne Verbindung erscheint nur ein Hinweis; zwischengespeichert wird nichts.
+
 ## Passwort und HTTPS
 
 Unter Einstellungen → **Sicherheit** lässt sich ein Zugangspasswort vergeben. Ohne Passwort ist der Zugang offen. Vergessen: `data\password.hash` löschen.
@@ -51,7 +55,7 @@ Das Zahnrad oben rechts legt fest, was bei neuen Zertifikaten vorgeschlagen wird
 | `data\roots\…\root.key` | nirgendwohin, nur sichern (mit Passwort verschlüsselt) |
 | `data\issued\…\*.crt` und `*.key` | nur auf den jeweiligen Server |
 
-**Sicherung:** auf der Seite „Sicherung herunterladen“ (nur Stammzertifikate, Schlüssel verschlüsselt) oder den ganzen Ordner `data` kopieren. Das Passwort getrennt an einem zweiten Ort aufbewahren.
+**Sicherung:** oben auf „Sicherung herunterladen“ (alles, als ZIP mit AES-256, am PC mit 7-Zip zu öffnen) und dort ein Passwort vergeben. Über „Wiederherstellen“ wird die Datei wieder eingespielt; der vorige Stand bleibt unter `data\vor-wiederherstellung-…` liegen. Die Sicherung enthält alle Schlüssel: Datei und Passwort getrennt aufbewahren.
 Die `.key`-Dateien der Server sind unverschlüsselt.
 
 ## Stammzertifikat installieren

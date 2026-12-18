@@ -103,8 +103,16 @@ app.MapLogin();
 
 // Downloads. root.key wird bewusst nirgends ausgeliefert.
 var downloads = app.MapGroup("/download").RequireAuthorization("access");
-downloads.MapGet("/backup", (CaService ca) =>
-    Results.File(ca.CreateBackup(), "application/zip", $"tlscamanager-sicherung-{DateTime.Now:yyyyMMdd}.zip"));
+// Per Formular, damit das Passwort nicht in der Adresse steht. Die Antwort kann eine fremde Seite nicht
+// lesen, ein Antiforgery-Token schützte also nichts.
+downloads.MapPost("/backup", async (HttpRequest request, CaService ca) =>
+{
+    var password = (await request.ReadFormAsync())["password"].ToString();
+    return password.Length < CaService.MinPasswordLength
+        ? Results.BadRequest()
+        : Results.File(ca.CreateBackup(password), "application/zip",
+            $"tlscamanager-sicherung-{DateTime.Now:yyyyMMdd-HHmm}.zip");
+});
 
 downloads.MapGet("/root/{id}", (string id, CaService ca) =>
     ca.RootCertificateFile(id) is { } path

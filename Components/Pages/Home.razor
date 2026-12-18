@@ -14,11 +14,8 @@
 <header class="app-bar">
     <h1>TlsCAManager</h1>
     <div class="header-actions">
-        @if (_roots.Count > 0)
-        {
-            <a class="header-button" href="download/backup" download
-               title="ZIP mit allen Stammzertifikaten und ihren Schlüsseln. Die Schlüssel sind nur verschlüsselt enthalten; das Passwort bitte getrennt davon aufbewahren.">Sicherung herunterladen</a>
-        }
+        <button type="button" class="header-button" @onclick="AskBackup">Sicherung herunterladen</button>
+        <button type="button" class="header-button" @onclick="AskRestore">Wiederherstellen</button>
         @if (Access.HasPassword)
         {
             <form method="post" action="logout">
@@ -36,6 +33,13 @@
 </header>
 <p class="hint">Datenverzeichnis: <code>@Ca.DataDirectory</code></p>
 
+@if (_dataAtRisk)
+{
+    <div class="message error" role="alert">
+        Der Datenordner ist nicht vom NAS eingebunden: beim Löschen des Containers gehen alle Zertifikate verloren.
+        Jetzt eine Sicherung herunterladen und den Ordner auf <code>/app/data</code> einbinden.
+    </div>
+}
 @if (Https.ReachableFromLan && !Access.HasPassword)
 {
     <div class="message error" role="alert">
@@ -200,6 +204,8 @@ else
                     case Dialog.DeleteRoot: <span>Stammzertifikat löschen</span> break;
                     case Dialog.DeleteCertificate: <span>Serverzertifikat löschen</span> break;
                     case Dialog.Settings: <span>Einstellungen</span> break;
+                    case Dialog.Backup: <span>Sicherung herunterladen</span> break;
+                    case Dialog.Restore: <span>Wiederherstellen</span> break;
                     case Dialog.Transfer: <span>Auf Gerät übertragen</span> break;
                 }
             </div>
@@ -401,6 +407,42 @@ else
                         </div>
                     </div>
                 }
+                else if (_dialog == Dialog.Backup)
+                {
+                    <p>
+                        Alles in einer Datei: Stamm- und Serverzertifikate mit Schlüsseln, HTTPS-Zertifikat, Einstellungen
+                        und Zugangspasswort. Sie ist mit AES-256 verschlüsselt und lässt sich am PC mit 7-Zip öffnen.
+                    </p>
+                    @if (Nav.Uri.StartsWith("http:") && !Nav.Uri.StartsWith("http://localhost"))
+                    {
+                        <p class="expiring">Diese Verbindung ist unverschlüsselt. Besser über HTTPS herunterladen.</p>
+                    }
+                    <form id="backup-form" method="post" action="download/backup">
+                        <label>Passwort <input type="password" name="password" autocomplete="new-password" @bind="_backupPassword" @bind:event="oninput" /></label>
+                        <label>Wiederholen <input type="password" autocomplete="new-password" @bind="_backupRepeat" @bind:event="oninput" /></label>
+                    </form>
+                    <p class="hint field-hint">Mindestens @CaService.MinPasswordLength Zeichen. Ohne dieses Passwort ist die Sicherung wertlos.</p>
+                    @if (_backupPassword.Length > 0 && _backupPassword.Length < CaService.MinPasswordLength)
+                    {
+                        <p class="field-hint expiring" role="status">Das Passwort ist noch zu kurz.</p>
+                    }
+                    @if (_backupRepeat.Length > 0 && _backupPassword != _backupRepeat)
+                    {
+                        <p class="field-hint expiring" role="status">Die beiden Passwörter stimmen nicht überein.</p>
+                    }
+                }
+                else if (_dialog == Dialog.Restore)
+                {
+                    <p>Sicherungsdatei wählen und das Passwort eingeben, das beim Herunterladen vergeben wurde.</p>
+                    <label>Datei <InputFile OnChange="e => _restoreFile = e.File" accept=".zip" /></label>
+                    <label>Passwort <input type="password" autocomplete="off" @bind="_backupPassword" @bind:event="oninput" /></label>
+                    <p class="hint">
+                        Alle Zertifikate und Einstellungen werden durch den Stand der Sicherung ersetzt. Der bisherige Stand
+                        bleibt im Datenordner unter <code>vor-wiederherstellung-…</code> liegen. Enthält die Sicherung ein
+                        Zugangspasswort, gilt danach dieses.
+                    </p>
+                    <label class="check"><input type="checkbox" @bind="_restoreConfirmed" /> Ja, den jetzigen Stand ersetzen</label>
+                }
                 else if (_dialog == Dialog.Transfer)
                 {
                     <p>QR-Code mit dem Gerät scannen, das <b>@_transferRoot!.Name</b> vertrauen soll. Es muss im selben Netz sein.</p>
@@ -461,6 +503,12 @@ else
                     case Dialog.NewCertificate:
                         <button class="btn btn-primary" disabled="@(!IssueInputComplete || _busy)" @onclick="IssueAsync">@(_busy ? "Wird erzeugt …" : "Erzeugen")</button>
                         break;
+                    case Dialog.Backup:
+                        <button type="submit" form="backup-form" class="btn btn-primary" disabled="@(!BackupInputComplete)">Herunterladen</button>
+                        break;
+                    case Dialog.Restore:
+                        <button class="btn btn-danger" disabled="@(!RestoreInputComplete || _busy)" @onclick="RestoreAsync">@(_busy ? "Wird wiederhergestellt …" : "Wiederherstellen")</button>
+                        break;
                     case Dialog.Settings:
                         <button class="btn btn-primary" disabled="@_busy" @onclick="SaveSettingsAsync">Speichern</button>
                         break;
@@ -471,14 +519,14 @@ else
                         <button class="btn btn-danger" disabled="@_busy" @onclick="DeleteCertificateAsync">Löschen</button>
                         break;
                 }
-                <button class="btn btn-secondary" id="Cancel" disabled="@_busy" @onclick="Close">@(_dialog == Dialog.Transfer ? "Schließen" : "Abbrechen")</button>
+                <button class="btn btn-secondary" id="Cancel" disabled="@_busy" @onclick="Close">@(_dialog is Dialog.Transfer or Dialog.Backup ? "Schließen" : "Abbrechen")</button>
             </div>
         </div>
     </div>
 }
 
 @code {
-    private enum Dialog { None, NewRoot, NewCertificate, DeleteRoot, DeleteCertificate, Settings, Transfer }
+    private enum Dialog { None, NewRoot, NewCertificate, DeleteRoot, DeleteCertificate, Settings, Transfer, Backup, Restore }
 
     private enum DialogTab { General, Organization, Security, Https }
 
@@ -514,6 +562,17 @@ else
     private bool _deleteChildren;
     private CertInfo? _deleteCertificate;
 
+    private string _backupPassword = "";
+    private string _backupRepeat = "";
+    private IBrowserFile? _restoreFile;
+    private bool _restoreConfirmed;
+    private bool _dataAtRisk;
+
+    private bool BackupInputComplete =>
+        _backupPassword.Length >= CaService.MinPasswordLength && _backupPassword == _backupRepeat;
+
+    private bool RestoreInputComplete => _restoreFile is not null && _backupPassword.Length > 0 && _restoreConfirmed;
+
     private string _accessCurrent = "";
     private string _accessPassword = "";
     private string _accessRepeat = "";
@@ -539,6 +598,7 @@ else
     protected override void OnInitialized()
     {
         Reload();
+        _dataAtRisk = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true" && !Ca.DataIsMounted();
         Access.Changed += OnAccessChanged;
     }
 
@@ -602,6 +662,7 @@ else
         // Passwörter nicht länger als nötig behalten.
         _caPassword = _caPasswordRepeat = _issuePassword = _pfxPassword = "";
         _accessCurrent = _accessPassword = _accessRepeat = "";
+        _backupPassword = _backupRepeat = "";
     }
 
     private void HandleKeyDown(KeyboardEventArgs e)
@@ -689,6 +750,50 @@ else
     {
         Access.Changed -= OnAccessChanged;
         await StopTransferAsync();
+    }
+
+    private void AskBackup() => Open(Dialog.Backup);
+
+    private void AskRestore()
+    {
+        _restoreFile = null;
+        _restoreConfirmed = false;
+        Open(Dialog.Restore);
+    }
+
+    private async Task RestoreAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _success = null;
+        try
+        {
+            using var buffer = new MemoryStream();
+            await using (var stream = _restoreFile!.OpenReadStream(CaService.MaxBackupBytes))
+                await stream.CopyToAsync(buffer);
+
+            var stamp = Access.Stamp;
+            var password = _backupPassword;
+            var keep = await Task.Run(() => Ca.Restore(buffer.ToArray(), password));
+            Https.Reload();
+            Close();
+            Reload();
+            _success = $"Wiederhergestellt. Der alte Stand liegt in {keep}. HTTPS-Einstellungen gelten nach einem Neustart.";
+            _toastId++;
+            Access.ReloadAfterRestore(stamp);
+        }
+        catch (CaException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _error = "Die Wiederherstellung ist fehlgeschlagen: " + ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private void EditSettings()

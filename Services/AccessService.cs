@@ -58,6 +58,14 @@ public sealed class AccessService(string dataDirectory)
         Changed?.Invoke();
     }
 
+    /// <summary>Nach einer Wiederherstellung: hat sich das Passwort geändert, müssen sich alle neu anmelden.</summary>
+    public bool ReloadAfterRestore(string previousStamp)
+    {
+        if (Stamp == previousStamp) return false;
+        Changed?.Invoke();
+        return true;
+    }
+
     private static byte[] Hash(string password, byte[] salt) =>
         Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32);
 }

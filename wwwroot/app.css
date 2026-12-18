@@ -39,6 +39,7 @@ body {
 h1:focus { outline: none; }
 
 .header-actions form { display: flex; margin: 0; }
+.dialog-footer .btn { margin-left: .5rem; }
 .login { max-width: 20rem; margin: 15vh auto; display: flex; flex-direction: column; gap: .75rem; }
 .login h1 { margin: 0; text-align: center; }
 .login .btn { margin: 0; }

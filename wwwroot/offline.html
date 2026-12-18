@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TlsCAManager - keine Verbindung</title>
+    <style>
+        /* Eigenständig, ohne app.css: Diese Seite wird gezeigt, wenn der Server nicht antwortet,
+           und liegt dann nur aus dem Cache des Service Workers vor. Die Farben entsprechen den
+           Tokens in app.css (hell und dunkel nach Systemeinstellung). */
+        :root { --bg: #eef1ef; --surface: #ffffff; --ink: #15211f; --ink-2: #566462; --accent: #1c7276; --line: #d5dedb; }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #0d1518; --surface: #131f22; --ink: #e5edea; --ink-2: #9aa9a6; --accent: #4fb3b8; --line: #24363a; }
+        }
+        body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem; box-sizing: border-box;
+               background: var(--bg); color: var(--ink); font-family: system-ui, "Segoe UI", sans-serif; }
+        main { max-width: 26rem; padding: 1.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+        h1 { margin: 0 0 .5rem; font-size: 1.25rem; }
+        p { margin: 0 0 1rem; color: var(--ink-2); line-height: 1.5; }
+        button { padding: .5rem 1.1rem; font: inherit; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Keine Verbindung zum Server</h1>
+        <p>
+            Der TlsCAManager ist gerade nicht erreichbar. Prüfen Sie, ob das Gerät im Heimnetz ist und der Container auf dem NAS läuft.
+        </p>
+        <button onclick="location.reload()">Erneut versuchen</button>
+    </main>
+</body>
+</html>

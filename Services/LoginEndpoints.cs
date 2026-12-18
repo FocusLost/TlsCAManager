@@ -58,6 +58,7 @@ public static class LoginEndpoints
             <link rel="icon" href="/favicon.svg" type="image/svg+xml">
             <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
             <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+            <link rel="manifest" href="/manifest.webmanifest">
             <script>
                 let theme = null;
                 try { theme = localStorage.getItem("tlsca-theme"); } catch { }

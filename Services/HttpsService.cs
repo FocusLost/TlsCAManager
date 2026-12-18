@@ -21,7 +21,18 @@ public sealed class HttpsService
     public HttpsService(string dataDirectory)
     {
         _file = Path.Combine(dataDirectory, "https", "server.pem");
-        if (!File.Exists(_file)) return;
+        Reload();
+    }
+
+    /// <summary>Liest server.pem neu, z. B. nach einer Wiederherstellung.</summary>
+    public void Reload()
+    {
+        if (!File.Exists(_file))
+        {
+            // Solange HTTPS lauscht, das bisherige behalten.
+            if (ListeningPort is null) _current = null;
+            return;
+        }
         try
         {
             _current = Parse(File.ReadAllText(_file));

@@ -187,46 +187,6 @@ public sealed partial class CaService
         }
     }
 
-    /// <summary>
-    /// ZIP mit allen Stammzertifikaten und ihren verschlüsselten Schlüsseln, in derselben Ordnerstruktur wie
-    /// im Datenverzeichnis. Die Serverzertifikate fehlen bewusst: ihre Schlüssel sind unverschlüsselt, und
-    /// sie lassen sich mit der CA jederzeit neu ausstellen.
-    /// </summary>
-    public byte[] CreateBackup()
-    {
-        lock (_lock)
-        {
-            using var buffer = new MemoryStream();
-            using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
-            {
-                foreach (var directory in Directory.Exists(RootsDirectory) ? Directory.GetDirectories(RootsDirectory) : [])
-                {
-                    var id = Path.GetFileName(directory);
-                    foreach (var name in new[] { "root.crt", "root.key" })
-                    {
-                        var path = Path.Combine(directory, name);
-                        if (!File.Exists(path)) continue;
-
-                        // Sicherheitsnetz: ein unverschlüsselter Schlüssel darf nie in die Sicherung.
-                        if (name == "root.key" && !File.ReadAllText(path).Contains("BEGIN ENCRYPTED PRIVATE KEY"))
-                            throw new CaException($"Der Schlüssel von „{id}“ ist nicht verschlüsselt und kommt deshalb nicht in die Sicherung.");
-
-                        System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, path, $"roots/{id}/{name}");
-                    }
-                }
-
-                var readme = zip.CreateEntry("LIESMICH.txt");
-                using var writer = new StreamWriter(readme.Open());
-                writer.Write("Sicherung der Stammzertifikate (TlsCAManager)\n\n" +
-                    "Zurückspielen: den Ordner \"roots\" in das Datenverzeichnis der Anwendung kopieren (Unterordner \"data\").\n" +
-                    "Die privaten Schlüssel sind mit dem Passwort verschlüsselt, das beim Anlegen des Stammzertifikats vergeben wurde.\n" +
-                    "Ohne dieses Passwort sind sie wertlos - bitte getrennt von dieser Datei aufbewahren.\n" +
-                    "Serverzertifikate sind nicht enthalten; sie lassen sich mit dem Stammzertifikat neu ausstellen.\n");
-            }
-            return buffer.ToArray();
-        }
-    }
-
     /// <summary>Löscht die Dateien eines ausgestellten Zertifikats. Gesperrt wird es dadurch nicht.</summary>
     public void DeleteIssued(string id)
     {
