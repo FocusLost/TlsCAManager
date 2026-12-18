@@ -2,6 +2,7 @@ using System.IO.Compression;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.DataProtection;
 using TlsCAManager.Components;
 using TlsCAManager.Services;
 
@@ -14,6 +15,17 @@ builder.Services.AddRazorComponents()
 
 var dataDirectory = builder.Configuration["DataDirectory"]
     ?? Path.Combine(builder.Environment.ContentRootPath, "data");
+// Im Container (NAS) muss die Anwendung schon beim ersten Start aus dem Heimnetz per HTTP erreichbar
+// sein, sonst ließe sie sich nicht einrichten. Unter Windows bleibt HTTP auf diesem Rechner.
+var inContainer = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+
+// Im Container die Schlüssel für die Anmelde-Cookies bei den Daten ablegen, sonst müsste man sich
+// nach jedem neuen Container wieder anmelden.
+if (inContainer)
+    builder.Services.AddDataProtection()
+        .SetApplicationName("TlsCAManager")
+        .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
+
 var caService = new CaService(dataDirectory);
 var access = new AccessService(caService.DataDirectory);
 var https = new HttpsService(caService.DataDirectory);
@@ -23,9 +35,9 @@ builder.Services.AddSingleton(https);
 builder.Services.AddSingleton<TransferService>();
 builder.Services.AddScoped<CircuitHandler, AccessCircuitHandler>();
 
-// HTTP nur auf diesem Rechner; HTTPS im Heimnetz nur, wenn in den Einstellungen eingeschaltet.
+// HTTPS im Heimnetz nur, wenn in den Einstellungen eingeschaltet.
 // Das Listen hier übersteuert auch ASPNETCORE_URLS und launchSettings.json.
-https.Configure(builder, caService.LoadSettings(), Port);
+https.Configure(builder, caService.LoadSettings(), Port, httpInLan: inContainer);
 // Die Rechnernamen prüft die Zeile weiter unten selbst.
 builder.Configuration["AllowedHosts"] = "*";
 
@@ -56,7 +68,7 @@ if (https.Problem is not null) app.Logger.LogWarning("HTTPS läuft nicht: {Probl
 // auf 127.0.0.1 zeigen lassen (DNS-Rebinding). Bei HTTPS schützt davor das Zertifikat.
 app.Use(async (context, next) =>
 {
-    if (!context.Request.IsHttps && context.Request.Host.Host != "localhost")
+    if (!inContainer && !context.Request.IsHttps && context.Request.Host.Host != "localhost")
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
     else
         await next(context);

@@ -11,6 +11,26 @@ dotnet run
 
 Dann http://localhost:5259 öffnen (geht nur auf diesem Rechner). Beenden mit Strg+C.
 
+## Auf dem NAS (Synology, Container Manager)
+
+**Image bauen:** `.\docker-image.ps1` erzeugt `docker\tlscamanager.tar` (kein Docker nötig, beim ersten Mal wird das Basisimage aus dem Internet geladen). In Visual Studio als Menüpunkt: Extras → Externe Tools → Hinzufügen, Befehl `powershell.exe`, Argumente `-NoProfile -ExecutionPolicy Bypass -File "$(ProjectDir)docker-image.ps1"`, Ausgangsverzeichnis `$(ProjectDir)`, „Ausgabefenster verwenden“.
+
+**Auf dem NAS:**
+
+1. Container Manager → Image → Aktion → Importieren → `tlscamanager.tar`.
+2. Aus dem Image einen Container erstellen: Netzwerk „dasselbe wie der Docker-Host“, automatischen Neustart einschalten, Ordner `docker/tlscamanager/data` nach `/app/data` (Lesen/Schreiben) einbinden.
+3. `http://<NAS>:5259` öffnen. Ggf. in der DSM-Firewall die Ports 5259, 5443 und 5260 (QR-Code) für das Heimnetz freigeben.
+
+**Danach gleich absichern** (bis dahin ist der Zugang für jeden im Heimnetz offen):
+
+1. Unter Einstellungen → Sicherheit ein Passwort vergeben.
+2. Root-CA anlegen und ein Serverzertifikat für Name und IP-Adresse des NAS erzeugen, `.pem` herunterladen.
+3. Unter Einstellungen → HTTPS hochladen, HTTPS einschalten, speichern und den Container neu starten.
+4. Root-CA auf dem PC installieren, `https://<NAS>:5443` prüfen und dann die Umleitung auf HTTPS einschalten.
+**Aktualisieren:** neu bauen, Container stoppen und löschen, neues Image importieren, Container wie oben erstellen. Die Daten bleiben im Ordner.
+
+Den Datenordner nur Administratoren zugänglich machen und die Anwendung nicht ins Internet freigeben (keine Portweiterleitung).
+
 ## Passwort und HTTPS
 
 Unter Einstellungen → **Sicherheit** lässt sich ein Zugangspasswort vergeben. Ohne Passwort ist der Zugang offen. Vergessen: `data\password.hash` löschen.

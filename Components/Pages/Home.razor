@@ -36,10 +36,10 @@
 </header>
 <p class="hint">Datenverzeichnis: <code>@Ca.DataDirectory</code></p>
 
-@if (Https.ListeningPort is not null && !Access.HasPassword)
+@if (Https.ReachableFromLan && !Access.HasPassword)
 {
     <div class="message error" role="alert">
-        HTTPS ist im Heimnetz erreichbar, aber es ist kein Zugangspasswort vergeben: jeder im Netz kann Schlüssel
+        Die Anwendung ist im Heimnetz erreichbar, aber es ist kein Zugangspasswort vergeben: jeder im Netz kann Schlüssel
         herunterladen und Zertifikate löschen. Passwort unter Einstellungen → Sicherheit vergeben.
     </div>
 }

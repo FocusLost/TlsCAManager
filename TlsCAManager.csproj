@@ -7,6 +7,24 @@
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
+  <!-- Container-Image für das NAS, siehe docker-image.ps1. Als root, damit der eingebundene
+       Datenordner ohne Rechte-Gebastel beschreibbar ist. -->
+  <PropertyGroup>
+    <ContainerRepository>tlscamanager</ContainerRepository>
+    <ContainerImageTag>latest</ContainerImageTag>
+    <ContainerUser>root</ContainerUser>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ContainerEnvironmentVariable Include="TZ" Value="Europe/Berlin" />
+  </ItemGroup>
+
+  <!-- Schlüssel und Einstellungen dürfen nie in eine Veröffentlichung geraten (settings.json wäre sonst dabei). -->
+  <ItemGroup>
+    <Content Remove="data\**;data-sicherung-*\**;docker\**" />
+    <None Remove="data\**;data-sicherung-*\**;docker\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>

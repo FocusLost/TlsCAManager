@@ -9,7 +9,7 @@ namespace TlsCAManager.Services;
 public sealed record HttpsCertificateInfo(IReadOnlyList<string> Names, DateTime NotAfter);
 
 /// <summary>
-/// HTTPS im Heimnetz, zusätzlich zum HTTP auf localhost (wie im SmartEnergyManager). Zertifikat und
+/// HTTPS im Heimnetz, zusätzlich zum HTTP (wie im SmartEnergyManager). Zertifikat und
 /// Schlüssel liegen als data/https/server.pem. Ein unbrauchbares Zertifikat oder ein belegter Port
 /// verhindern nie den Start: dann läuft nur HTTP, und <see cref="Problem"/> nennt den Grund.
 /// </summary>
@@ -31,6 +31,9 @@ public sealed class HttpsService
             Problem = "server.pem ist nicht verwendbar: " + ex.Message;
         }
     }
+
+    /// <summary>Ist die Anwendung aus dem Heimnetz erreichbar (per HTTP oder HTTPS)?</summary>
+    public bool ReachableFromLan { get; private set; }
 
     /// <summary>Port, an dem HTTPS seit dem Start lauscht; null = nicht aktiv.</summary>
     public int? ListeningPort { get; private set; }
@@ -54,7 +57,7 @@ public sealed class HttpsService
     }
 
     /// <summary>Muss vor dem Bauen des Hosts laufen, weil Kestrel seine Adressen beim Start festlegt.</summary>
-    public void Configure(WebApplicationBuilder builder, Settings settings, int httpPort)
+    public void Configure(WebApplicationBuilder builder, Settings settings, int httpPort, bool httpInLan)
     {
         var port = settings.HttpsPort;
         if (settings.HttpsEnabled)
@@ -66,9 +69,12 @@ public sealed class HttpsService
             else ListeningPort = port;
         }
 
+        ReachableFromLan = httpInLan || ListeningPort is not null;
+
         builder.WebHost.ConfigureKestrel(options =>
         {
-            options.ListenLocalhost(httpPort);
+            if (httpInLan) options.ListenAnyIP(httpPort);
+            else options.ListenLocalhost(httpPort);
             // Bei jedem Verbindungsaufbau neu abfragen: so gilt ein hochgeladenes Zertifikat sofort.
             if (ListeningPort is { } https)
                 options.ListenAnyIP(https, listen => listen.UseHttps(o => o.ServerCertificateSelector = (_, _) => _current));
