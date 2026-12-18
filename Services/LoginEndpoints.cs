@@ -55,6 +55,9 @@ public static class LoginEndpoints
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <title>TlsCAManager – Anmelden</title>
             <link rel="stylesheet" href="/app.css">
+            <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+            <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+            <link rel="apple-touch-icon" href="/apple-touch-icon.png">
             <script>
                 let theme = null;
                 try { theme = localStorage.getItem("tlsca-theme"); } catch { }
