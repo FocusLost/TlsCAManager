@@ -10,7 +10,7 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
-    "NAS-Image erzeugen": {
+    "Docker-Image erzeugen": {
       "commandName": "Executable",
       "executablePath": "powershell.exe",
       "commandLineArgs": "-NoProfile -NoExit -ExecutionPolicy Bypass -File \"$(ProjectDir)docker-image.ps1\"",
